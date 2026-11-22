@@ -137,7 +137,7 @@ export class Sounds {
           this.tone(t + 0.9, 1320, 0.07, 0.025);
           this.tone(t + 1.0, 1320, 0.07, 0.02);
         }
-      }, 6000);
+      }, 8000);
       this.loops.push({ stop: () => clearInterval(id) });
       return;
     }

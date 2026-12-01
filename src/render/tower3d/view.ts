@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { RAIN_VIS_M, type Airport } from '../../core';
-import { disposeAircraftAssets, liveAircraft, type AircraftMesh } from './aircraftMesh';
+import { disposeAircraftAssets, liveAircraft, setCabinGlow, type AircraftMesh } from './aircraftMesh';
 import type { Quality } from './quality';
 import {
   fieldTexture,
@@ -151,6 +151,17 @@ const LOOKS: Record<TimeOfDay, Look> = {
   },
 };
 
+/** Fair-weather clouds wrap round a square this wide (m) as they drift; they start 14–44 km out. */
+const CLOUD_SPAN = 100000;
+
+/** Sun disc and glow per time of day (sprite size in m at 90 km: the disc is 6.5 % of it); the moon at night, its real 0.5°. */
+/** `el` overrides the light's elevation: at dusk the sun is just below the trees, only its glow above them. */
+const SUN_DISC: Record<TimeOfDay, { size: number; color: string; opacity: number; el?: number }> = {
+  day: { size: 13000, color: '#fff6e8', opacity: 1 },
+  dusk: { size: 26000, color: '#ffa060', opacity: 0.9, el: -1.2 },
+  night: { size: 6000, color: '#c8d2ee', opacity: 0.6 },
+};
+
 /** The sky and haze in thick fog, per time of day: an even grey, lit by the airport and the city at night. */
 const FOG_LOOK: Record<TimeOfDay, string> = { day: '#b7bcc0', dusk: '#77767c', night: '#1f2229' };
 /** A look blended toward fog (`k` 0–1): sky and haze go grey, the sun weakens and the clouds disappear. */
@@ -219,8 +230,10 @@ const LAND: [string, string | string[]][] = [
   ['water', '#5d7f97'],
 ];
 const ROAD = '#6e7173';
+/** Wet pavement roughness (before the macro/puddle variation). */
+const WET_ROUGH = 0.42;
 /** Ditch round each field: Dutch polder fields are bounded by water-filled ditches (seen darker from the cab). */
-const DITCH = '#4f6a63';
+const DITCH = '#324741';
 const DITCH_W = 3;
 /** Field edges are drawn this far from a cab (m): beyond it they are too fine to see. */
 const DITCH_RANGE_M = 5000;
@@ -261,11 +274,21 @@ export class TowerRenderer {
   private hemi!: THREE.HemisphereLight;
   private skyGeo!: THREE.SphereGeometry;
   private clouds: THREE.SpriteMaterial[] = [];
+  /** Cloud sprites and where they started (m); `drift` is how far the wind has carried them since. */
+  private cloudSprites: { sp: THREE.Sprite; x: number; z: number }[] = [];
+  private drift = { x: 0, z: 0, t: null as number | null };
+  private sunDisc!: THREE.Sprite;
   /** Stop bar at the departure runway's holding point, off while a cleared departure crosses it. */
   private depBar?: THREE.Points;
   private stopBarOn = true;
   /** Pavement materials (runways, taxiways, aprons): darker and reflective when wet. */
-  private paved: THREE.MeshLambertMaterial[] = [];
+  private paved: {
+    mesh: THREE.Mesh;
+    dry: THREE.Material;
+    wet: THREE.MeshStandardMaterial;
+  }[] = [];
+  /** The land-use water texture: polygons and ditches with it get the glossy water material. */
+  private waterTex: THREE.Texture | null = null;
   /** Tyre smoke puffs at touchdown, fading out. */
   private puffs: { sprite: THREE.Sprite; born: number }[] = [];
   private smokeTex?: THREE.CanvasTexture;
@@ -370,7 +393,114 @@ export class TowerRenderer {
     for (const u of units) addLight(ps, u.x, 0.9, u.z, LIGHT.red, 4);
     this.addLights(ps);
     this.papi = { units, pts: this.lightPts.at(-1)!, key: '' };
+    this.addTowers();
     this.setTimeOfDay('day');
+  }
+
+  /** The control towers, seen from the other cab (the eye's own is hidden each frame). */
+  private towers: THREE.Group[] = [];
+  /**
+   * A generic control tower per cab: a tapering concrete shaft, a flared glass cab with the eye in it, a roof and
+   * a mast with a red obstruction light. Stylised, not from drawings (OSM has no tower geometry).
+   */
+  private addTowers() {
+    const concrete = new THREE.MeshStandardMaterial({ color: '#d6d3cc', roughness: 0.85 });
+    const glass = new THREE.MeshStandardMaterial({
+      color: '#2a3542',
+      roughness: 0.1,
+      metalness: 0.6,
+      side: THREE.DoubleSide,
+    });
+    const roof = new THREE.MeshStandardMaterial({ color: '#e8e8e6', roughness: 0.6, metalness: 0.2 });
+    this.disposables.push(concrete, glass, roof);
+    const lathe = (pts: [number, number][], mat: THREE.Material) => {
+      const geo = new THREE.LatheGeometry(
+        pts.map(([r, y]) => new THREE.Vector2(r, y)),
+        32,
+      );
+      this.disposables.push(geo);
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      m.layers.enable(OCCLUDER_LAYER);
+      return m;
+    };
+    for (const t of this.ap.towers) {
+      const { x, z } = toWorld(t.pos);
+      const e = t.eyeHeightFt * M_PER_FT;
+      const g = new THREE.Group();
+      g.add(
+        lathe(
+          [
+            [0.01, 0],
+            [5.5, 0],
+            [4.4, e - 10],
+            [7.6, e - 3.5],
+            [0.01, e - 3.5],
+          ],
+          concrete,
+        ),
+        lathe(
+          [
+            [7.6, e - 3.5],
+            [9.2, e + 3],
+          ],
+          glass,
+        ),
+        lathe(
+          [
+            [9.2, e + 3],
+            [9.6, e + 3.6],
+            [8.5, e + 5],
+            [0.01, e + 5],
+          ],
+          roof,
+        ),
+      );
+      const mastGeo = new THREE.CylinderGeometry(0.3, 0.4, 10, 8).translate(0, e + 10, 0);
+      this.disposables.push(mastGeo);
+      g.add(new THREE.Mesh(mastGeo, roof));
+      const red = emptyLights();
+      addLight(red, 0, e + 15.3, 0, LIGHT.red, 5);
+      const p = this.points(red);
+      p.visible = this.look.lights > 0;
+      this.lightPts.push(p);
+      this.disposables.push(p.geometry);
+      g.add(p);
+      g.position.set(x, 0, z);
+      this.scene.add(g);
+      this.towers.push(g);
+    }
+  }
+
+  /**
+   * Fair-weather clouds drift downwind with sim time (stopping when paused). Wind aloft is taken as twice the
+   * surface wind, a simplification. Called every frame; the offset is integrated, so a wind change never jumps.
+   */
+  driftClouds(windDir: number, windKt: number, simSec: number) {
+    const d = this.drift;
+    const dt = d.t === null ? 0 : simSec - d.t;
+    d.t = simSec;
+    // paused, or a jump (replay seek): hold
+    if (dt <= 0 || dt > 60) return;
+    const v = windKt * 0.5144 * 2 * dt;
+    const to = ((windDir + 180) * Math.PI) / 180;
+    d.x += Math.sin(to) * v;
+    d.z -= Math.cos(to) * v;
+    this.placeClouds();
+  }
+
+  /** Clouds at their drifted positions, wrapping round a square about the airport and fading near its edge. */
+  private placeClouds() {
+    const half = CLOUD_SPAN / 2;
+    const wrap = (v: number) => ((((v + half) % CLOUD_SPAN) + CLOUD_SPAN) % CLOUD_SPAN) - half;
+    for (const c of this.cloudSprites) {
+      const x = wrap(c.x + this.drift.x);
+      const z = wrap(c.z + this.drift.z);
+      c.sp.position.x = x;
+      c.sp.position.z = z;
+      const fade = Math.min(1, (half - Math.max(Math.abs(x), Math.abs(z))) / 6000);
+      c.sp.material.opacity = this.look.cloud[1] * fade;
+    }
   }
 
   /** Day, dusk or night: sky, sun (or moon), haze, reflections, window glow and the lights. */
@@ -378,8 +508,17 @@ export class TowerRenderer {
     this.tod = t;
     // a ceiling greys the sky like fog does: overcast more than broken
     const overcast = this.ceilFt === null ? 0 : this.ceilFt < BROKEN_FT ? 0.75 : 0.4;
-    const L = (this.look = foggy(LOOKS[t], FOG_LOOK[t], Math.max(fogAmount(this.visM), overcast)));
+    const fog = Math.max(fogAmount(this.visM), overcast);
+    const L = (this.look = foggy(LOOKS[t], FOG_LOOK[t], fog));
     this.paintSky(L);
+    // sun (the moon at night) on the sky, behind the land and the clouds; hidden by a cloud deck, fading in fog
+    const S = SUN_DISC[t];
+    const sd = lookDirection(L.sun.az, -(S.el ?? L.sun.el));
+    this.sunDisc.position.set(sd.x * 90000, sd.y * 90000, sd.z * 90000);
+    this.sunDisc.scale.setScalar(S.size);
+    this.sunDisc.material.color.set(S.color);
+    this.sunDisc.material.opacity = S.opacity * (1 - fog);
+    this.sunDisc.visible = this.ceilFt === null && fog < 1;
     (this.scene.fog as THREE.FogExp2).density = fogDensity(this.visM);
     (this.scene.fog as THREE.FogExp2).color.set(L.haze);
     const d = lookDirection(L.sun.az, -L.sun.el);
@@ -398,12 +537,13 @@ export class TowerRenderer {
     this.renderer.toneMappingExposure = L.exposure;
     for (const m of this.clouds) {
       m.color.set(L.cloud[0]);
-      m.opacity = L.cloud[1];
       // sprites ignore depth: under a deck they would show through it
       m.visible = this.ceilFt === null;
     }
+    this.placeClouds();
     for (const d of this.decks) d.material.color.set(L.deck);
     for (const m of this.glazed) m.emissiveIntensity = L.windows;
+    setCabinGlow(L.windows);
     this.lightMat.uniforms.uIntensity!.value = L.lights;
     this.applyLightStage();
     this.poolMat.opacity = 0.8 * L.lights;
@@ -419,15 +559,8 @@ export class TowerRenderer {
   private applyWet() {
     const wet = this.visM < RAIN_VIS_M;
     if (this.wetPts) this.wetPts.visible = wet && this.look.lights > 0;
-    for (const m of this.paved) {
-      m.color.copy(m.userData.base as THREE.Color).multiplyScalar(wet ? 0.72 : 1);
-      if (m.envMap !== (wet ? this.env : null)) {
-        m.envMap = wet ? this.env : null;
-        m.combine = THREE.MixOperation;
-        m.reflectivity = 0.22;
-        m.needsUpdate = true;
-      }
-    }
+    // wet: darker and glossy (patchy: the macro map varies the roughness), the sky and lights in it
+    for (const p of this.paved) p.mesh.material = wet ? p.wet : p.dry;
   }
 
   /** The departure runway's stop bar: lit (red) or off (cleared to enter the runway). */
@@ -813,7 +946,7 @@ export class TowerRenderer {
     this.macro = this.photo('macro.jpg', 1, false);
     this.pavement.add(paved);
     this.disposables.push(fields, rough);
-    const water = waterTexture();
+    const water = (this.waterTex = waterTexture());
     this.disposables.push(water);
     const maps: Record<string, THREE.Texture> = {
       water,
@@ -832,14 +965,14 @@ export class TowerRenderer {
       this.disposables.push(m.geometry, m.material as THREE.Material);
     }
     this.renderer.shadowMap.needsUpdate = true;
-    const flat = (xz: number[], color: string, order: number) => {
+    const flat = (xz: number[], color: string, order: number, water?: { rough: number; env: number }) => {
       faceUp(xz);
       const pos = new Float32Array((xz.length / 2) * 3);
       for (let i = 0, j = 0; i < xz.length; i += 2, j += 3) [pos[j], pos[j + 2]] = [xz[i]!, xz[i + 1]!];
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(normalsUp(pos.length / 3), 3));
-      this.addFlat(geo, color, order);
+      this.addFlat(geo, color, order, undefined, false, water);
     };
     const ditches: number[] = [];
     for (const poly of l.land.farm ?? [])
@@ -848,7 +981,8 @@ export class TowerRenderer {
         if (pts.some((p) => cabs.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < DITCH_RANGE_M)))
           ribbon(pts, DITCH_W, ditches);
       }
-    flat(ditches, DITCH, -65);
+    // ditches get a subdued sheen rather than mirror-smooth glass so narrow field borders don't glow pink at dusk
+    flat(ditches, DITCH, -65, { rough: 0.48, env: 0.35 });
     const roads: number[] = [];
     for (const r of l.roads)
       ribbon(
@@ -978,21 +1112,35 @@ export class TowerRenderer {
     order: number,
     map?: THREE.Texture,
     vertexColors = false,
+    water?: { rough: number; env: number },
   ) {
-    const mat = new THREE.MeshLambertMaterial({
+    const opts = {
       color,
       vertexColors,
       map: map ?? null,
       depthTest: false,
       depthWrite: false,
       side: THREE.DoubleSide,
-    });
-    if (map && this.pavement.has(map)) {
-      if (this.macro) withMacro(mat, this.macro);
-      mat.userData.base = mat.color.clone();
-      this.paved.push(mat);
-    }
+    };
+    const w = water ?? (map && map === this.waterTex ? { rough: 0.12, env: 1 } : undefined);
+    // water is PBR so it mirrors the sky at the cab's grazing angle; the rest stays Lambert (cheaper)
+    const mat = w
+      ? new THREE.MeshStandardMaterial({
+          ...opts,
+          roughness: w.rough,
+          roughnessMap: map ?? null,
+          envMapIntensity: w.env,
+        })
+      : new THREE.MeshLambertMaterial(opts);
     const mesh = new THREE.Mesh(geo, mat);
+    if (map && this.pavement.has(map)) {
+      // wet: a glossy PBR twin, swapped in by applyWet (a dry PBR surface would gain a sun sheen Lambert lacks)
+      const wet = new THREE.MeshStandardMaterial({ ...opts, roughness: WET_ROUGH, envMapIntensity: 0.38 });
+      wet.color.multiplyScalar(0.32); // darker when wet, keeping overcast tarmac darker than concrete aprons
+      if (this.macro) [mat, wet].forEach((m) => withMacro(m, this.macro!));
+      this.paved.push({ mesh, dry: mat, wet });
+      this.disposables.push(wet);
+    }
     mesh.renderOrder = order;
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -1064,6 +1212,23 @@ export class TowerRenderer {
     this.scene.add(land);
     this.disposables.push(geo, skyMat, landGeo, landMat, rough);
 
+    const sunTex = sunTexture();
+    this.sunDisc = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: sunTex,
+        blending: THREE.AdditiveBlending,
+        // opaque list (blending still applies): drawn after the sky, before the land that hides it below the horizon
+        transparent: false,
+        depthWrite: false,
+        depthTest: false,
+        fog: false,
+        toneMapped: false,
+      }),
+    );
+    this.sunDisc.renderOrder = -95;
+    this.scene.add(this.sunDisc);
+    this.disposables.push(sunTex, this.sunDisc.material);
+
     // soft fair-weather clouds: billboards, always the same ones (seeded)
     let seed = 11;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -1087,6 +1252,7 @@ export class TowerRenderer {
       sp.renderOrder = -80;
       this.scene.add(sp);
       this.clouds.push(mat);
+      this.cloudSprites.push({ sp, x: sp.position.x, z: sp.position.z });
       this.disposables.push(tex, mat);
     }
   }
@@ -1258,6 +1424,10 @@ export class TowerRenderer {
     }
 
     this.updatePapi(cam.eye);
+    for (const t of this.towers) {
+      const show = Math.hypot(t.position.x - cam.eye.x, t.position.z - cam.eye.z) > 80;
+      if (t.visible !== show) [t.visible, this.renderer.shadowMap.needsUpdate] = [show, true];
+    }
     const u = this.lightMat.uniforms;
     u.uTime!.value = performance.now() / 1000;
     u.uPx!.value = this.renderer.getPixelRatio();
@@ -1483,6 +1653,28 @@ function deckTexture(cover: number): THREE.CanvasTexture {
   return t;
 }
 
+/** Sun: a hot white disc in a soft glow fading over the sprite (additive, so it brightens the sky behind). */
+function sunTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d')!;
+  const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+  for (const [at, a] of [
+    [0, 1],
+    [0.065, 1],
+    [0.08, 0.5],
+    [0.2, 0.16],
+    [0.5, 0.04],
+    [1, 0],
+  ])
+    gr.addColorStop(at!, `rgba(255,255,255,${a})`);
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function cloudTexture(rnd: () => number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -1589,10 +1781,16 @@ function withMacro(mat: THREE.Material, macro: THREE.Texture) {
     // macro.jpg has a mean of 200/255: scale so the average tone is unchanged
     sh.fragmentShader =
       'uniform sampler2D macroMap;\nvarying vec2 vMacroUv;\n' +
-      sh.fragmentShader.replace(
-        '#include <map_fragment>',
-        '#include <map_fragment>\ndiffuseColor.rgb *= texture2D(macroMap, vMacroUv).r * 1.275;',
-      );
+      sh.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          '#include <map_fragment>\ndiffuseColor.rgb *= texture2D(macroMap, vMacroUv).r * 1.275;',
+        )
+        // patchy gloss: combine 1.2 km macro variation with ~160 m puddle patches on wet pavement
+        .replace(
+          '#include <roughnessmap_fragment>',
+          '#include <roughnessmap_fragment>\nfloat puddle = texture2D(macroMap, vMacroUv * 7.5).r * 1.275;\nroughnessFactor = clamp(roughnessFactor * (texture2D(macroMap, vMacroUv).r * 1.275) * clamp(0.25 + (puddle - 0.78) * 3.0, 0.25, 1.45), 0.08, 0.9);',
+        );
   };
   mat.customProgramCacheKey = () => 'macro';
 }

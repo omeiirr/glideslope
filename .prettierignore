@@ -7,3 +7,5 @@ data
 *.md
 public/vendor
 public/tower
+captures
+graphify-out

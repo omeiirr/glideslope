@@ -63,6 +63,51 @@ function skin(l: Livery): THREE.CanvasTexture {
   return t;
 }
 
+/** Cabin windows lit warm white at dusk and night (black elsewhere): the window line is the same on every livery. */
+function cabinGlow(): THREE.CanvasTexture {
+  let t = textures.get('glow');
+  if (t) return t;
+  const W = 512;
+  const H = 2048;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000000';
+  g.fillRect(0, 0, W, H);
+  // as the window band in skin(); a few blinds down, so the line is not one even stripe
+  let seed = 7;
+  for (const u of [0.29, 0.71])
+    for (let v = 0.17; v < 0.8; v += 0.0105) {
+      seed = (seed * 16807) % 2147483647;
+      g.fillStyle = seed % 9 === 0 ? '#2a2218' : '#ffe4b5';
+      g.fillRect((u - 0.007) * W, (1 - v - 0.005) * H, 0.014 * W, 0.005 * H);
+    }
+  // faint cockpit instrument glow on the windshield
+  g.fillStyle = '#5c7264';
+  g.beginPath();
+  g.moveTo(0.3 * W, (1 - 0.085) * H);
+  g.lineTo(0.7 * W, (1 - 0.085) * H);
+  g.lineTo(0.62 * W, (1 - 0.06) * H);
+  g.lineTo(0.38 * W, (1 - 0.06) * H);
+  g.closePath();
+  g.fill();
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  textures.set('glow', t);
+  return t;
+}
+
+/** Cabin window glow (0 by day; boosted above buildings' window strength so tiny windows read under ACES tone mapping). */
+let glow = 0;
+const CABIN_GLOW_SCALE = 2.2;
+export function setCabinGlow(k: number) {
+  glow = k * CABIN_GLOW_SCALE;
+  for (const [key, m] of mats)
+    if (key.startsWith('skin|')) (m as THREE.MeshStandardMaterial).emissiveIntensity = glow;
+}
+
 const mats = new Map<string, THREE.Material>();
 function paint(color: string, roughness = 0.42): THREE.MeshStandardMaterial {
   const key = `${color}|${roughness}`;
@@ -135,6 +180,9 @@ export function buildAircraft(type: string, airline: string, lo = false): Aircra
       skinKey,
       (body = new THREE.MeshStandardMaterial({
         map: skin(livery),
+        emissive: '#ffffff',
+        emissiveMap: cabinGlow(),
+        emissiveIntensity: glow,
         roughness: 0.42,
         metalness: 0.05,
         side: THREE.DoubleSide,

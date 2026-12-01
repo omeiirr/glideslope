@@ -324,6 +324,7 @@ export function TowerView({
       L.bearing = bearing;
       const t0 = performance.now();
       const fov = zoom ? BINO_FOV : L.fov;
+      renderer!.driftClouds(s.sim.env.wind.dir, s.sim.env.wind.speed, s.sim.time);
       anchors.current = renderer!.render([...list, ...ghosts], { eye, bearing, depression, fov });
       // fov is vertical: the radar's view cone needs the horizontal angle
       const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);

@@ -1,4 +1,5 @@
 import {
+  brakeRate,
   canMakeExit,
   exitsFor,
   isOnGround,
@@ -109,7 +110,10 @@ export function validateCommand(ac: Aircraft, cmd: Command, env: Env): CommandRe
       const what = cmd.exit ?? `to the ${cmd.side}`;
       if (!exits.length) return unable(`unable, no exit ${what}`);
       if (m === 'taxi') return OK; // already off the centreline: keep going
-      if (m === 'rollout' && !exits.some((e) => canMakeExit(env.landing, e, alongM(ac, env), ac.ias)))
+      if (
+        m === 'rollout' &&
+        !exits.some((e) => canMakeExit(env.landing, e, alongM(ac, env), ac.ias, brakeRate(env)))
+      )
         return unable(`unable, too late for ${cmd.exit ?? `an exit ${what}`}`);
       return OK;
     }
@@ -221,7 +225,9 @@ export function applyCommand(ac: Aircraft, cmd: Command, env: Env): CommandResul
       ac.vacate = { exit: cmd.exit, side: cmd.side };
       if (ac.nav.mode === 'rollout') {
         const along = alongM(ac, env);
-        ac.nav.exit = exitsFor(env.landing, cmd).find((e) => canMakeExit(env.landing, e, along, ac.ias))!;
+        ac.nav.exit = exitsFor(env.landing, cmd).find((e) =>
+          canMakeExit(env.landing, e, along, ac.ias, brakeRate(env)),
+        )!;
       }
       break;
     case 'lineUp': {

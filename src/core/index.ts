@@ -15,6 +15,7 @@ export {
   isOnGround,
   onRadar,
   pickExit,
+  brakeRate,
   holdEntry,
 } from './aircraft/aircraft';
 export { perfFor, PERF, type Wake } from './aircraft/perf';

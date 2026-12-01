@@ -1,5 +1,6 @@
 import {
   EHAM,
+  RAIN_VIS_M,
   Rng,
   Sim,
   TICK,
@@ -63,6 +64,17 @@ export type LogEntry =
     }
   | { kind: 'system'; id: number; time: number; text: string; tone: 'info' | 'good' | 'warn' | 'bad' };
 
+export interface ReplayFrame {
+  t: number;
+  ac: { id: number; cs: string; x: number; y: number; alt: number; dep: boolean }[];
+}
+/** A moment the debrief replay can jump to. */
+export interface ReplayMark {
+  t: number;
+  text: string;
+  tone: 'warn' | 'bad';
+}
+
 interface PendingError {
   entryId: number;
   callsign: string;
@@ -112,6 +124,8 @@ export class Session {
   readonly lesson?: Lesson;
   stats: Stats = emptyStats();
   log: LogEntry[] = [];
+  /** Debrief replay: every aircraft's position every 2 s of sim time (NM, ft). */
+  replay: ReplayFrame[] = [];
   selectedId: number | null = null;
   /** Aircraft whose callsign was just recognised from speech (scope highlight). */
   heardId: number | null = null;
@@ -162,6 +176,7 @@ export class Session {
     if (free && this.mode === 'pro') this.nextRequestAt = 150 + this.events.next() * 150;
     this.radio.blocking = this.mode === 'pro';
     this.visibilityM = scenario.visibilityM ?? CLEAR_VIS;
+    this.sim.setWet(this.visibilityM < RAIN_VIS_M);
     this.ceilingFt = scenario.ceilingFt ?? null;
     this.spawnsLeft = [...(scenario.spawns ?? [])].sort((a, b) => a.at - b.at);
     this.lesson = scenario.lesson ? LESSONS[scenario.lesson] : undefined;
@@ -179,6 +194,7 @@ export class Session {
   setVisibility(m: number) {
     if (this.weatherFixed) return;
     this.visibilityM = m;
+    this.sim.setWet(m < RAIN_VIS_M);
     this.changed();
   }
   /** Scenarios that set their own weather keep it. */
@@ -196,7 +212,11 @@ export class Session {
     for (const fn of this.listeners) fn();
   }
   get clock(): string {
-    const t = Math.floor(START_UTC[this.scenario.timeOfDay ?? 'day'] + this.sim.time);
+    return this.clockAt(this.sim.time);
+  }
+  /** UTC time of day at a sim time, hh:mm:ss. */
+  clockAt(simTime: number): string {
+    const t = Math.floor(START_UTC[this.scenario.timeOfDay ?? 'day'] + simTime);
     const p = (n: number) => String(n).padStart(2, '0');
     return `${p(Math.floor(t / 3600) % 24)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
   }
@@ -250,6 +270,23 @@ export class Session {
     this.changed();
     return entry;
   }
+  /** What went wrong, in order, for the debrief replay: warnings, faults and readback errors not caught. */
+  get replayMarks(): ReplayMark[] {
+    return this.log.flatMap((e): ReplayMark[] =>
+      e.kind === 'system' && (e.tone === 'warn' || e.tone === 'bad')
+        ? [{ t: e.time, text: e.text, tone: e.tone }]
+        : e.kind === 'pilot' && e.rb === 'missed'
+          ? [
+              {
+                t: e.time,
+                text: `Readback error missed: ${e.callsign}, ${e.detail ?? 'wrong value'}.`,
+                tone: 'bad',
+              },
+            ]
+          : [],
+    );
+  }
+
   private system(text: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info') {
     this.add({ kind: 'system', id: this.nextEntry++, time: this.sim.time, text, tone });
   }
@@ -364,6 +401,17 @@ export class Session {
 
   private housekeeping() {
     const sim = this.sim;
+    this.replay.push({
+      t: sim.time,
+      ac: sim.aircraft.map((a) => ({
+        id: a.id,
+        cs: a.callsign,
+        x: a.pos.x,
+        y: a.pos.y,
+        alt: a.alt,
+        dep: a.kind === 'departure',
+      })),
+    });
     if (sim.time >= this.nextWeatherAt) this.changeWeather();
     if (sim.time >= this.nextRequestAt) this.pilotRequest();
     for (const [cs, q] of this.requests) {

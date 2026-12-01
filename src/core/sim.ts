@@ -27,6 +27,9 @@ import {
 } from './traffic/spawner';
 
 /** Fixed simulation time step, seconds. */
+/** Prevailing visibility below which it is raining (m): the tower's wet runway, rain sounds and wet look. */
+export const RAIN_VIS_M = 5000;
+
 export const TICK = 0.5;
 
 export interface SimOptions {
@@ -132,6 +135,11 @@ export class Sim {
     }
     if (w.wind) this.env.wind = w.wind;
     this.atis = String.fromCharCode(((this.atis.charCodeAt(0) - 65 + 1) % 26) + 65);
+  }
+
+  /** Rain on the runway: weaker braking, longer landing rolls (tower weather below RAIN_VIS_M). */
+  setWet(wet: boolean) {
+    this.env.wet = wet;
   }
 
   /**
@@ -336,6 +344,13 @@ export class Sim {
     return this.spawner.config;
   }
   /** Departures planned for the next few minutes (the tower view shows them taxiing out from a stand). */
+  /** Wake turbulence wait left (s) before `next` may lift off behind the last departure, or null when none. */
+  departureWakeLeft(next: Readonly<Aircraft>): { s: number; behind: Readonly<Aircraft> } | null {
+    const prev = this.lastLiftoff;
+    if (!prev || prev.ac === next) return null;
+    const s = departureWakeS(prev.ac.perf.wake, next.perf.wake) - (this.time - prev.time);
+    return s > 0 ? { s, behind: prev.ac } : null;
+  }
   plannedDepartures(): readonly PlannedDeparture[] {
     return this.spawner.plannedDepartures();
   }

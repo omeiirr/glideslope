@@ -7,6 +7,7 @@ import {
   dist,
   holdEntry,
   pickExit,
+  brakeRate,
   runwayById,
   runwayFrame,
   transitionLevel,
@@ -381,6 +382,14 @@ describe('runway (tower T2)', () => {
       expect(Math.abs(runwayFrame(e.path.at(-1)!, rwy).xte) * 1852).toBeCloseTo(95, 0);
     }
     expect(dep.entry?.name).toBe('S7E');
+  });
+
+  test('wet runway: weaker braking, so the same landing takes a later exit', () => {
+    const dry = pickExit(rwy, 340, 140, undefined, brakeRate({ wet: false }))!;
+    const wet = pickExit(rwy, 340, 140, undefined, brakeRate({ wet: true }))!;
+    expect(brakeRate({ wet: true })).toBeLessThan(brakeRate({}));
+    expect(brakeRate({ wet: true }, true)).toBeLessThan(brakeRate({}, true));
+    expect(wet.distM).toBeGreaterThan(dry.distM);
   });
 
   test('pickExit: the first exit the aircraft can make while braking normally', () => {

@@ -141,6 +141,8 @@ export interface Env {
   tower?: boolean;
   /** All aircraft in the sim (pilots look for the traffic a conditional clearance names). */
   traffic?: () => readonly Aircraft[];
+  /** Rain: the runway is wet and braking is weaker, so landings roll further. */
+  wet?: boolean;
 }
 
 export type GoAroundReason = 'unstable' | 'commanded' | 'noClearance' | 'runwayOccupied';
@@ -158,6 +160,11 @@ export type StepEvent =
 const BRAKE_KT_S = 3;
 /** Expediting: firmer braking for an earlier exit (still well short of maximum, about 5 kt/s; assumed). */
 const BRAKE_HARD_KT_S = 4.5;
+/** On a wet runway braking is this fraction of dry (assumed; see DECISIONS.md). */
+const WET_BRAKE = 0.75;
+/** Deceleration on the runway (kt/s): normal or expedited, less when wet. */
+export const brakeRate = (env: Pick<Env, 'wet'>, hard = false) =>
+  (hard ? BRAKE_HARD_KT_S : BRAKE_KT_S) * (env.wet ? WET_BRAKE : 1);
 /** A normal take-off clearance when lined up: the crew start the roll this long after it (assumed typical). */
 const TAKEOFF_DELAY_S = 6;
 const TAKEOFF_ACCEL_KT_S = 4;
@@ -197,14 +204,20 @@ export function exitsFor(rwy: Runway, pref?: ExitPref): RunwayExit[] {
   );
 }
 
-/** First exit the aircraft can make, braking normally; one Tower asked for if it still can. */
-export function pickExit(rwy: Runway, alongM: number, ias: number, pref?: ExitPref): RunwayExit | null {
+/** First exit the aircraft can make, braking normally (`brake`, kt/s); one Tower asked for if it still can. */
+export function pickExit(
+  rwy: Runway,
+  alongM: number,
+  ias: number,
+  pref?: ExitPref,
+  brake = BRAKE_KT_S,
+): RunwayExit | null {
   if (pref) {
-    const asked = exitsFor(rwy, pref).find((e) => canMakeExit(rwy, e, alongM, ias));
+    const asked = exitsFor(rwy, pref).find((e) => canMakeExit(rwy, e, alongM, ias, brake));
     if (asked) return asked;
   }
   const list = rwy.exits ?? [];
-  return list.find((e) => canMakeExit(rwy, e, alongM, ias)) ?? list[list.length - 1] ?? null;
+  return list.find((e) => canMakeExit(rwy, e, alongM, ias, brake)) ?? list[list.length - 1] ?? null;
 }
 
 /** Departure at the holding point: taxi onto the runway and line up. */
@@ -389,7 +402,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
           (x) =>
             x.distM < planned.distM &&
             (!ac.vacate?.side || x.side === ac.vacate.side[0]!.toUpperCase()) &&
-            canMakeExit(rwy, x, along, ac.ias, BRAKE_HARD_KT_S),
+            canMakeExit(rwy, x, along, ac.ias, brakeRate(env, true)),
         );
         if (sooner) ac.nav = { mode: 'rollout', exit: sooner };
       }
@@ -497,7 +510,10 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
       if (ac.gsEstablished) {
         // past the threshold the glide path meets the runway about 290 m in: touchdown there
         if (gsAlt <= rwy.elevationFt) {
-          ac.nav = { mode: 'rollout', exit: pickExit(rwy, -frame.along * 1852, ac.ias, ac.vacate) };
+          ac.nav = {
+            mode: 'rollout',
+            exit: pickExit(rwy, -frame.along * 1852, ac.ias, ac.vacate, brakeRate(env)),
+          };
           ac.phase = 'rollout';
           ac.ilsArmed = null;
           ac.locEstablished = ac.gsEstablished = false;
@@ -564,9 +580,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
   const accel = onGround
     ? want > ac.ias
       ? TAKEOFF_ACCEL_KT_S
-      : ac.expedite && ac.nav.mode === 'rollout'
-        ? BRAKE_HARD_KT_S
-        : BRAKE_KT_S
+      : brakeRate(env, ac.expedite && ac.nav.mode === 'rollout')
     : want > ac.ias
       ? 1.5
       : ac.vs < -1000

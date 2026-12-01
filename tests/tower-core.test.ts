@@ -196,6 +196,7 @@ describe('tower mode (T4 rules)', () => {
     wind = { dir: 0, speed: 0 },
     strictIls = false,
     hours = 2,
+    wet = false,
   ) {
     const sim = quietSim({
       tower: true,
@@ -203,6 +204,7 @@ describe('tower mode (T4 rules)', () => {
       strictIls,
       traffic: { arrivalsPerHour: 40, departuresPerHour: 0, types },
     });
+    sim.setWet(wet);
     const ev: SimEvent[] = [];
     for (let t = 0; t < hours * 3600; t += TICK)
       for (const e of sim.step()) {
@@ -219,13 +221,15 @@ describe('tower mode (T4 rules)', () => {
     ['A380 mix', ['A388', 'E190', 'PC12']],
     ['slow and fast', ['E190', 'B77W']],
   ])('stand-in Approach spacing (%s): a perfect Tower never has a go-around', (_, types) => {
-    for (const [wind, strict] of [
-      [{ dir: 0, speed: 0 }, false],
-      [{ dir: 200, speed: 25 }, false],
-      [{ dir: 200, speed: 12 }, true], // Pro: strict ILS and stable-approach rules
+    for (const [wind, strict, wet] of [
+      [{ dir: 0, speed: 0 }, false, false],
+      [{ dir: 200, speed: 25 }, false, false],
+      [{ dir: 200, speed: 12 }, true, false], // Pro: strict ILS and stable-approach rules
+      [{ dir: 0, speed: 0 }, false, true], // rain: wet runway, longer landing rolls
+      [{ dir: 200, speed: 12 }, true, true],
     ] as const) {
-      const r = perfectTower(types, wind, strict);
-      expect(r.goArounds, JSON.stringify({ wind, strict, ...r })).toBe(0);
+      const r = perfectTower(types, wind, strict, 2, wet);
+      expect(r.goArounds, JSON.stringify({ wind, strict, wet, ...r })).toBe(0);
       expect(r.incursions).toBe(0);
       expect(r.landed).toBeGreaterThan(30);
     }
@@ -290,6 +294,22 @@ describe('tower mode (T4 rules)', () => {
     sim.command(b.callsign, [{ type: 'takeoff', runway: '24' }]);
     ev.push(...runUntil(sim, () => !isOnGround(b), 300));
     expect(ev.filter((e) => e.type === 'incursion' || e.type === 'wakeDeparture')).toEqual([]);
+  });
+
+  test('wake countdown for the next departure after a heavy lifts off', () => {
+    const sim = towerSim();
+    const a = sim.spawn({ kind: 'departure', callsign: 'KLM601', type: 'B77W', route: 'LEKKO' });
+    const b = sim.spawn({ kind: 'departure', callsign: 'TRA6015', type: 'B738', route: 'LOPIK' });
+    expect(sim.departureWakeLeft(b)).toBeNull();
+    runUntil(sim, () => a.comms === 'tower', 30);
+    sim.command(a.callsign, [{ type: 'takeoff', runway: '24' }]);
+    runUntil(sim, () => !isOnGround(a), 300);
+    const left = sim.departureWakeLeft(b)!;
+    expect(left.behind).toBe(a);
+    expect(left.s).toBeGreaterThan(118);
+    expect(left.s).toBeLessThanOrEqual(120);
+    runUntil(sim, () => sim.departureWakeLeft(b) === null, 300);
+    expect(sim.departureWakeLeft(a)).toBeNull();
   });
 
   test('a go-around comes back onto the final later, same callsign', () => {

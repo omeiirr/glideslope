@@ -7,7 +7,7 @@
  * - the menu (opt-in): room hiss, a sonar-like ping each 6 s sweep and now and then a quiet beep.
  * Heard through the cab glass and the room: everything sits under a gentle low-pass.
  */
-import { perfFor } from '../core';
+import { RAIN_VIS_M, perfFor } from '../core';
 import type { P3 } from '../render/tower3d/math';
 import { cutoffHz, doppler, loudest, loudness } from './model';
 
@@ -218,7 +218,7 @@ export class Sounds {
     const k = 0.25; // smoothing time constant (s)
     // levels set with an analyser on the output, counting only what laptop speakers play (above 250 Hz)
     g.wind.gain.setTargetAtTime(Math.min(0.06, s.windKt * 0.003), t, 1);
-    g.rain.gain.setTargetAtTime(s.visM < 5000 ? 0.1 : 0, t, 1.5);
+    g.rain.gain.setTargetAtTime(s.visM < RAIN_VIS_M ? 0.1 : 0, t, 1.5);
     g.apu.gain.setTargetAtTime(Math.min(0.012, 5 / Math.max(1, s.apronM)), t, 1);
 
     const now = performance.now() / 1000;

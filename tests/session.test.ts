@@ -251,6 +251,18 @@ test('tower Pro: no landing clearance means a go-around; missed handoffs to Grou
   expect(s.stats.runwayIncursions).toBe(0);
 });
 
+test('debrief replay: positions every 2 s and a mark at each fault', async () => {
+  const s = towerSession('pro', [DEP]);
+  await settleUntil(s, () => s.stats.goArounds > 0);
+  const f = s.replay;
+  expect(f.length).toBeGreaterThan(10);
+  expect(f[1]!.t - f[0]!.t).toBeCloseTo(2);
+  expect(f.at(-1)!.ac.some((a) => a.cs === 'KLM1200')).toBe(true);
+  const mark = s.replayMarks.find((m) => /no landing clearance/.test(m.text));
+  expect(mark?.tone).toBe('bad');
+  expect(mark!.t).toBeLessThanOrEqual(f.at(-1)!.t + 2);
+});
+
 test('tower: go-around with the runway free is noted; Beginner warns before a clearance onto an occupied runway', async () => {
   const s = towerSession('beginner', [
     { ...DEP },

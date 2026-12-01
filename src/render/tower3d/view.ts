@@ -230,10 +230,10 @@ const LAND: [string, string | string[]][] = [
   ['water', '#5d7f97'],
 ];
 const ROAD = '#6e7173';
-/** Wet pavement roughness (before the macro/puddle variation). */
-const WET_ROUGH = 0.42;
+/** Wet pavement roughness (before the macro map's ±40 % variation). */
+const WET_ROUGH = 0.3;
 /** Ditch round each field: Dutch polder fields are bounded by water-filled ditches (seen darker from the cab). */
-const DITCH = '#324741';
+const DITCH = '#4f6a63';
 const DITCH_W = 3;
 /** Field edges are drawn this far from a cab (m): beyond it they are too fine to see. */
 const DITCH_RANGE_M = 5000;
@@ -965,7 +965,7 @@ export class TowerRenderer {
       this.disposables.push(m.geometry, m.material as THREE.Material);
     }
     this.renderer.shadowMap.needsUpdate = true;
-    const flat = (xz: number[], color: string, order: number, water?: { rough: number; env: number }) => {
+    const flat = (xz: number[], color: string, order: number, water = false) => {
       faceUp(xz);
       const pos = new Float32Array((xz.length / 2) * 3);
       for (let i = 0, j = 0; i < xz.length; i += 2, j += 3) [pos[j], pos[j + 2]] = [xz[i]!, xz[i + 1]!];
@@ -981,8 +981,7 @@ export class TowerRenderer {
         if (pts.some((p) => cabs.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < DITCH_RANGE_M)))
           ribbon(pts, DITCH_W, ditches);
       }
-    // ditches get a subdued sheen rather than mirror-smooth glass so narrow field borders don't glow pink at dusk
-    flat(ditches, DITCH, -65, { rough: 0.48, env: 0.35 });
+    flat(ditches, DITCH, -65, true);
     const roads: number[] = [];
     for (const r of l.roads)
       ribbon(
@@ -1112,7 +1111,7 @@ export class TowerRenderer {
     order: number,
     map?: THREE.Texture,
     vertexColors = false,
-    water?: { rough: number; env: number },
+    water = !!map && map === this.waterTex,
   ) {
     const opts = {
       color,
@@ -1122,21 +1121,15 @@ export class TowerRenderer {
       depthWrite: false,
       side: THREE.DoubleSide,
     };
-    const w = water ?? (map && map === this.waterTex ? { rough: 0.12, env: 1 } : undefined);
     // water is PBR so it mirrors the sky at the cab's grazing angle; the rest stays Lambert (cheaper)
-    const mat = w
-      ? new THREE.MeshStandardMaterial({
-          ...opts,
-          roughness: w.rough,
-          roughnessMap: map ?? null,
-          envMapIntensity: w.env,
-        })
+    const mat = water
+      ? new THREE.MeshStandardMaterial({ ...opts, roughness: 0.12, roughnessMap: map ?? null })
       : new THREE.MeshLambertMaterial(opts);
     const mesh = new THREE.Mesh(geo, mat);
     if (map && this.pavement.has(map)) {
       // wet: a glossy PBR twin, swapped in by applyWet (a dry PBR surface would gain a sun sheen Lambert lacks)
-      const wet = new THREE.MeshStandardMaterial({ ...opts, roughness: WET_ROUGH, envMapIntensity: 0.38 });
-      wet.color.multiplyScalar(0.32); // darker when wet, keeping overcast tarmac darker than concrete aprons
+      const wet = new THREE.MeshStandardMaterial({ ...opts, roughness: WET_ROUGH, envMapIntensity: 0.7 });
+      wet.color.multiplyScalar(0.4); // darker when wet, and the sky map adds diffuse light Lambert does not get
       if (this.macro) [mat, wet].forEach((m) => withMacro(m, this.macro!));
       this.paved.push({ mesh, dry: mat, wet });
       this.disposables.push(wet);
@@ -1786,10 +1779,10 @@ function withMacro(mat: THREE.Material, macro: THREE.Texture) {
           '#include <map_fragment>',
           '#include <map_fragment>\ndiffuseColor.rgb *= texture2D(macroMap, vMacroUv).r * 1.275;',
         )
-        // patchy gloss: combine 1.2 km macro variation with ~160 m puddle patches on wet pavement
+        // patchy gloss: wet pavement shines unevenly, like puddles and drier wheel tracks
         .replace(
           '#include <roughnessmap_fragment>',
-          '#include <roughnessmap_fragment>\nfloat puddle = texture2D(macroMap, vMacroUv * 7.5).r * 1.275;\nroughnessFactor = clamp(roughnessFactor * (texture2D(macroMap, vMacroUv).r * 1.275) * clamp(0.25 + (puddle - 0.78) * 3.0, 0.25, 1.45), 0.08, 0.9);',
+          '#include <roughnessmap_fragment>\nroughnessFactor *= texture2D(macroMap, vMacroUv).r * 1.275;',
         );
   };
   mat.customProgramCacheKey = () => 'macro';

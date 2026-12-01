@@ -10,6 +10,7 @@
  * - Approach lights on the landing runway: a five-light barrette every 30 m out to 900 m, a crossbar at 300 m.
  * - Taxiways: green centreline lights every 30 m.
  * - Runway holding positions: a red stop bar across the taxiway, a flashing yellow guard light at each end.
+ * - PAPI on the landing runway: four units on the left, each white above its angle and red below.
  */
 import { reciprocalRunway, runwayById, type Airport, type Runway } from '../../core';
 import { llToGround, type GroundData, type P2 } from './ground';
@@ -197,6 +198,60 @@ export function taxiwayEdgeLights(ap: Pick<Airport, 'lat' | 'lon'>, g: GroundDat
     }
   }
   return s;
+}
+
+/** PAPI unit spacing and the inner unit's distance from the runway edge (m; Annex 14 vol. I 5.3.5, as recalled). */
+const PAPI_STEP = 9;
+const PAPI_EDGE = 15;
+/** Each unit's transition angle above the glide path angle, inner unit first (2°30' … 3°30' for a 3° path). */
+const PAPI_OFFSETS = [0.5, 1 / 6, -1 / 6, -0.5];
+
+export interface PapiUnit {
+  x: number;
+  z: number;
+  /** Seen from above this elevation angle (deg) the unit shows white, below it red. */
+  deg: number;
+}
+
+/**
+ * PAPI units on the left of the landing runway, abeam the ILS glide path origin (where the glide path at its
+ * threshold crossing height meets the runway), so the PAPI and the glide slope agree.
+ */
+export function papiUnits(ap: Airport): PapiUnit[] {
+  const r = runwayById(ap, ap.config.landing);
+  const gs = r.ils?.glideslopeDeg ?? 3;
+  const tchM = (r.ils?.tchFt ?? 50) * M_PER_FT;
+  const along = tchM / Math.tan((gs * Math.PI) / 180);
+  const a = toWorld(r.pos);
+  const h = (r.heading * Math.PI) / 180;
+  const [ux, uz] = [Math.sin(h), -Math.cos(h)];
+  const [lx, lz] = [uz, -ux]; // to the left of the landing direction
+  const half = (r.widthFt * M_PER_FT) / 2;
+  return PAPI_OFFSETS.map((o, i) => {
+    const out = half + PAPI_EDGE + i * PAPI_STEP;
+    return { x: a.x + ux * along + lx * out, z: a.z + uz * along + lz * out, deg: gs + o };
+  });
+}
+
+/** White above the unit's angle, red on or below it, as seen from `eye` (world m). */
+export const papiColor = (u: PapiUnit, eye: { x: number; y: number; z: number }): Rgb =>
+  (Math.atan2(eye.y - H, Math.hypot(eye.x - u.x, eye.z - u.z)) * 180) / Math.PI > u.deg
+    ? LIGHT.white
+    : LIGHT.red;
+
+/**
+ * Wet pavement: each light mirrored under the ground at a few depths, dimmer the deeper. Seen from the cab the
+ * copies fall below the light on screen, a streak towards the viewer like a glossy reflection.
+ */
+export function reflections(s: LightSet, depths = [1.5, 4, 8], k = [0.3, 0.17, 0.08]): LightSet {
+  const out = emptyLights();
+  depths.forEach((d, j) => {
+    for (let i = 0; i < s.size.length; i++) {
+      const c = s.color.slice(i * 3, i * 3 + 3).map((v) => v * k[j]!) as Rgb;
+      addLight(out, s.pos[i * 3]!, -d, s.pos[i * 3 + 2]!, c, s.size[i]! * 1.2, s.blink[i]);
+    }
+  });
+  return out;
 }
 
 export type TimeOfDay = 'day' | 'dusk' | 'night';

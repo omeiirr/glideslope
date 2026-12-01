@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { Airport } from '../../core';
-import { buildAircraft, disposeAircraftAssets, type AircraftMesh } from './aircraftMesh';
+import { RAIN_VIS_M, type Airport } from '../../core';
+import { disposeAircraftAssets, liveAircraft, type AircraftMesh } from './aircraftMesh';
 import type { Quality } from './quality';
 import {
   fieldTexture,
@@ -34,6 +34,7 @@ import {
 } from './ground';
 import {
   addLight,
+  LIGHT,
   airportLights,
   emptyLights,
   fogAmount,
@@ -42,7 +43,11 @@ import {
   taxiwayLights,
   taxiwayEdgeLights,
   holdLights,
+  papiColor,
+  papiUnits,
+  reflections,
   type LightSet,
+  type PapiUnit,
   type TimeOfDay,
 } from './lights';
 import { M_PER_FT, SUN, lookDirection, toWorld, shadowPoint, type P3, type Pose } from './math';
@@ -176,6 +181,12 @@ const QUALITY: Record<Quality, { px: number; shadow: number; glow: boolean }> = 
 };
 /** Light points are on this layer too, so the glow pass can draw them alone. */
 const LIGHT_LAYER = 1;
+/** What can hide a light from the cab (buildings, aircraft, masts): the only things the glow pass draws in black. */
+const OCCLUDER_LAYER = 2;
+/** Put every mesh under `o` on the occluder layer too (not its light points). */
+function occluder(o: THREE.Object3D) {
+  o.traverse((c) => (c as THREE.Mesh).isMesh && c.layers.enable(OCCLUDER_LAYER));
+}
 
 /** A full-screen texture added over the frame (the glow). */
 function overlay(blending: THREE.Blending, frag: string) {
@@ -258,10 +269,21 @@ export class TowerRenderer {
   /** Tyre smoke puffs at touchdown, fading out. */
   private puffs: { sprite: THREE.Sprite; born: number }[] = [];
   private smokeTex?: THREE.CanvasTexture;
-  /** Cloud deck at the ceiling: aircraft above it are hidden where it is closed. */
-  private deck?: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  /**
+   * Cloud deck at the ceiling (aircraft above it are hidden where it is closed), and a thin ragged layer just
+   * below its base, so arrivals come out of the cloud gradually instead of through one sharp sheet.
+   */
+  private decks: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
+  /** PAPI units, white or red by the angle they are seen from. */
+  private papi: { units: PapiUnit[]; pts: THREE.Points; key: string } | null = null;
+  /** Runway lights reflected in wet pavement. */
+  private wetPts!: THREE.Points;
   private ceilFt: number | null = null;
   private env: THREE.Texture | null = null;
+  /** Sky reflections per sky colour pair: the few looks (time of day × fog × ceiling) are each made once. */
+  private envs = new Map<string, THREE.Texture>();
+  /** Pavement photos, loaded once each. */
+  private photos = new Map<string, THREE.Texture>();
   /** Wall materials with lit windows at dusk and night. */
   private glazed: THREE.MeshStandardMaterial[] = [];
   private lightMat = lightMaterial();
@@ -313,6 +335,8 @@ export class TowerRenderer {
     // buildings cast shadows onto the ground layers within 3 km of the airport reference point
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // every shadow caster is static (aircraft use decals): redraw the map only when the scene or sun changes
+    this.renderer.shadowMap.autoUpdate = false;
     sun.position.set(s.x * 6000, s.y * 6000, s.z * 6000);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
@@ -335,7 +359,17 @@ export class TowerRenderer {
     this.addSky();
     this.shadowTex = shadowTexture();
     this.disposables.push(this.lightMat, this.airfieldMat);
-    this.addLights(airportLights(ap));
+    const runwayLights = airportLights(ap);
+    this.addLights(runwayLights);
+    this.wetPts = this.points(reflections(runwayLights), this.airfieldMat);
+    this.wetPts.visible = false;
+    this.scene.add(this.wetPts);
+    this.disposables.push(this.wetPts.geometry);
+    const units = papiUnits(ap);
+    const ps = emptyLights();
+    for (const u of units) addLight(ps, u.x, 0.9, u.z, LIGHT.red, 4);
+    this.addLights(ps);
+    this.papi = { units, pts: this.lightPts.at(-1)!, key: '' };
     this.setTimeOfDay('day');
   }
 
@@ -355,8 +389,10 @@ export class TowerRenderer {
     this.hemi.color.set(L.hemi[0]);
     this.hemi.groundColor.set(L.hemi[1]);
     this.hemi.intensity = L.hemi[2];
-    this.env?.dispose();
-    this.env = skyEnvironment(this.renderer, L.top, L.horizon);
+    const envKey = `${L.top}|${L.horizon}`;
+    this.env =
+      this.envs.get(envKey) ??
+      this.envs.set(envKey, skyEnvironment(this.renderer, L.top, L.horizon)).get(envKey)!;
     this.scene.environment = this.env;
     this.scene.environmentIntensity = L.env;
     this.renderer.toneMappingExposure = L.exposure;
@@ -366,7 +402,7 @@ export class TowerRenderer {
       // sprites ignore depth: under a deck they would show through it
       m.visible = this.ceilFt === null;
     }
-    this.deck?.material.color.set(L.deck);
+    for (const d of this.decks) d.material.color.set(L.deck);
     for (const m of this.glazed) m.emissiveIntensity = L.windows;
     this.lightMat.uniforms.uIntensity!.value = L.lights;
     this.applyLightStage();
@@ -376,11 +412,13 @@ export class TowerRenderer {
     for (const p of this.lightPts) p.visible = L.lights > 0;
     if (this.depBar) this.depBar.visible = L.lights > 0 && this.stopBarOn;
     this.applyWet();
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Rain below 5 km (as the cab sounds): wet pavement, darker, with the sky in it. */
   private applyWet() {
     const wet = this.visM < RAIN_VIS_M;
+    if (this.wetPts) this.wetPts.visible = wet && this.look.lights > 0;
     for (const m of this.paved) {
       m.color.copy(m.userData.base as THREE.Color).multiplyScalar(wet ? 0.72 : 1);
       if (m.envMap !== (wet ? this.env : null)) {
@@ -451,30 +489,39 @@ export class TowerRenderer {
   setCeiling(ft: number | null) {
     if (ft === this.ceilFt) return;
     this.ceilFt = ft;
-    if (this.deck) {
-      this.scene.remove(this.deck);
-      this.deck.geometry.dispose();
-      this.deck.material.map?.dispose();
-      this.deck.material.dispose();
-      this.deck = undefined;
+    for (const d of this.decks) {
+      this.scene.remove(d);
+      d.geometry.dispose();
+      d.material.map?.dispose();
+      d.material.dispose();
     }
+    this.decks = [];
     if (ft !== null) {
-      const geo = new THREE.CircleGeometry(DECK_R, 64);
-      const tex = deckTexture(ft < BROKEN_FT ? 1 : 0.6);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(DECK_R / 2500, DECK_R / 2500);
-      // drawn after the opaque scene: blends over aircraft above it (hidden where closed), not over those below
-      const mat = new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false, // like the sky: its colour is the colour seen
-      });
-      this.deck = new THREE.Mesh(geo, mat);
-      this.deck.rotation.x = -Math.PI / 2;
-      this.deck.position.y = ft * M_PER_FT;
-      this.scene.add(this.deck);
+      // the deck, then ragged scud about 12% below its base (thin, offset so its holes don't line up)
+      for (const [cover, base, opacity, shift] of [
+        [ft < BROKEN_FT ? 1 : 0.6, 1, 1, 0],
+        [0.3, 0.88, 0.55, 0.37],
+      ] as const) {
+        const geo = new THREE.CircleGeometry(DECK_R, 64);
+        const tex = deckTexture(cover);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(DECK_R / 2500, DECK_R / 2500);
+        tex.offset.set(shift, shift);
+        // drawn after the opaque scene: blends over aircraft above it (hidden where closed), not over those below
+        const mat = new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          toneMapped: false, // like the sky: its colour is the colour seen
+        });
+        const deck = new THREE.Mesh(geo, mat);
+        deck.rotation.x = -Math.PI / 2;
+        deck.position.y = ft * base * M_PER_FT;
+        this.scene.add(deck);
+        this.decks.push(deck);
+      }
     }
     this.setTimeOfDay(this.tod);
   }
@@ -560,7 +607,9 @@ export class TowerRenderer {
     this.applyFloodlight();
     this.addFloodlights(data.masts.map((m) => ({ ...llToGround(this.ap, m.p), h: m.h || MAST_H })));
     this.scene.add(...objects);
+    objects.forEach(occluder);
     this.disposables.push(...disposables);
+    this.renderer.shadowMap.needsUpdate = true;
     return parked;
   }
 
@@ -577,11 +626,10 @@ export class TowerRenderer {
     this.disposables.push(grass);
     polygons(g.grass, '#ffffff', -46, grass);
 
-    const concrete = photoTexture('concrete.jpg', 15);
-    const asphalt = photoTexture('asphalt.jpg', 30);
-    this.macro ??= photoTexture('macro.jpg', 1, false);
+    const concrete = this.photo('concrete.jpg', 15);
+    const asphalt = this.photo('asphalt.jpg', 30);
+    this.macro = this.photo('macro.jpg', 1, false);
     this.pavement.add(concrete).add(asphalt);
-    this.disposables.push(concrete, asphalt);
     polygons(g.aprons, APRON, -45, concrete);
     this.apronTex = concrete;
     polygons(g.taxiwayAreas, TAXIWAY, -44, asphalt);
@@ -647,6 +695,15 @@ export class TowerRenderer {
     this.applyWet();
   }
 
+  private photo(file: string, metres: number, srgb = true): THREE.Texture {
+    let t = this.photos.get(file);
+    if (!t) {
+      this.photos.set(file, (t = photoTexture(file, metres, srgb)));
+      this.disposables.push(t);
+    }
+    return t;
+  }
+
   /**
    * Apron floodlight masts (OSM tower:type=lighting): poles by day; at dusk and night a light on top and a
    * soft pool of light on the ground (additive, depth-tested: the ground layers write no depth).
@@ -667,6 +724,7 @@ export class TowerRenderer {
     const mat = new THREE.MeshStandardMaterial({ color: '#9aa0a5', roughness: 0.6, metalness: 0.3 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
+    mesh.layers.enable(OCCLUDER_LAYER);
     this.scene.add(mesh);
     this.addLights(lights, false);
 
@@ -751,10 +809,10 @@ export class TowerRenderer {
     const fields = fieldTexture();
     const rough = roughGrassTexture();
     // built-up land: asphalt photo with the macro variation, like the aprons (no slab grid to tile visibly)
-    const paved = photoTexture('asphalt.jpg', 30);
-    this.macro = photoTexture('macro.jpg', 1, false);
+    const paved = this.photo('asphalt.jpg', 30);
+    this.macro = this.photo('macro.jpg', 1, false);
     this.pavement.add(paved);
-    this.disposables.push(fields, rough, paved, this.macro);
+    this.disposables.push(fields, rough);
     const water = waterTexture();
     this.disposables.push(water);
     const maps: Record<string, THREE.Texture> = {
@@ -773,6 +831,7 @@ export class TowerRenderer {
       const m = o as THREE.InstancedMesh;
       this.disposables.push(m.geometry, m.material as THREE.Material);
     }
+    this.renderer.shadowMap.needsUpdate = true;
     const flat = (xz: number[], color: string, order: number) => {
       faceUp(xz);
       const pos = new Float32Array((xz.length / 2) * 3);
@@ -884,6 +943,7 @@ export class TowerRenderer {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.layers.enable(OCCLUDER_LAYER);
       this.scene.add(mesh);
       this.disposables.push(geo, mat);
     };
@@ -909,6 +969,7 @@ export class TowerRenderer {
     // both faces: seen from outside as the top of the wall, from the roof as its rim
     add(parapets, { color: '#ffffff', roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide });
     add(units, { color: '#a9afb5', roughness: 0.6, metalness: 0.3 });
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private addFlat(
@@ -1075,11 +1136,12 @@ export class TowerRenderer {
       sh.mapSize.set(this.q.shadow, this.q.shadow);
       sh.map?.dispose();
       sh.map = null;
+      this.renderer.shadowMap.needsUpdate = true;
     }
     if (!this.q.glow) this.disposeGlow();
   }
 
-  /** Lights glow: the scene in black (to hide lights behind buildings), the lights, blurred, added on top. */
+  /** Lights glow: the occluders in black (to hide lights behind buildings), the lights, blurred, added on top. */
   private renderGlow() {
     const r = this.renderer;
     const size = r.getDrawingBufferSize(new THREE.Vector2());
@@ -1098,14 +1160,13 @@ export class TowerRenderer {
     }
     const clear = r.getClearColor(new THREE.Color());
     const alpha = r.getClearAlpha();
-    const autoShadow = r.shadowMap.autoUpdate;
     const u = this.lightMat.uniforms.uPx!;
     const px = u.value as number;
-    r.shadowMap.autoUpdate = false;
     r.setRenderTarget(g.rt);
     r.setClearColor(0x000000, 1);
     r.clear();
-    this.camera.layers.set(0);
+    // only what can hide a light: the flat ground and the trees beyond the airfield cannot
+    this.camera.layers.set(OCCLUDER_LAYER);
     this.scene.overrideMaterial = this.black;
     r.render(this.scene, this.camera);
     this.scene.overrideMaterial = null;
@@ -1116,7 +1177,6 @@ export class TowerRenderer {
     u.value = px;
     this.camera.layers.set(0);
     this.camera.layers.enable(LIGHT_LAYER);
-    r.shadowMap.autoUpdate = autoShadow;
     g.bloom.render(r, g.rt, g.rt, 0, false);
     // the blurred lights only (UnrealBloomPass keeps them here before blending them back over its input)
     (g.quad.material as THREE.ShaderMaterial).uniforms.tex!.value =
@@ -1145,7 +1205,8 @@ export class TowerRenderer {
       seen.add(a.id);
       let e = this.aircraft.get(a.id);
       if (!e) {
-        const mesh = buildAircraft(a.type, a.airline);
+        const mesh = liveAircraft(a.type, a.airline);
+        occluder(mesh);
         const shadow = new THREE.Mesh(
           new THREE.PlaneGeometry(mesh.userData.span * 1.25, mesh.userData.len * 1.25),
           new THREE.MeshBasicMaterial({
@@ -1177,22 +1238,26 @@ export class TowerRenderer {
       const fade = 1 - p.aglM / SHADOW_MAX_AGL;
       shadow.visible = fade > 0;
       if (shadow.visible) {
-        const sp = shadowPoint(p.pos, p.aglM);
+        const sp = shadowPoint(p.pos, p.aglM, { azimuth: this.look.sun.az, elevation: this.look.sun.el });
         shadow.position.set(sp.x, 0, sp.z);
         shadow.rotation.y = mesh.rotation.y;
         shadow.rotation.x = -Math.PI / 2;
-        (shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 * fade;
+        // weaker under the low dusk sun, faint under the moon
+        const sunK = Math.max(0.15, Math.min(1, this.look.sun.i / LOOKS.day.sun.i));
+        (shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 * fade * sunK;
       }
     }
     for (const [id, e] of this.aircraft) {
       if (seen.has(id)) continue;
       this.scene.remove(e.mesh, e.shadow);
-      disposeObject(e.mesh);
+      e.nav.geometry.dispose();
+      e.landing.geometry.dispose();
       e.shadow.geometry.dispose();
       (e.shadow.material as THREE.Material).dispose();
       this.aircraft.delete(id);
     }
 
+    this.updatePapi(cam.eye);
     const u = this.lightMat.uniforms;
     u.uTime!.value = performance.now() / 1000;
     u.uPx!.value = this.renderer.getPixelRatio();
@@ -1222,6 +1287,19 @@ export class TowerRenderer {
     });
   }
 
+  /** PAPI colours as seen from the eye (it only changes with the cab, so the colours are rarely rewritten). */
+  private updatePapi(eye: P3) {
+    const p = this.papi;
+    if (!p) return;
+    const cols = p.units.map((u) => papiColor(u, eye));
+    const key = cols.map((c) => c.join()).join('|');
+    if (key === p.key) return;
+    p.key = key;
+    const attr = p.pts.geometry.attributes.lcolor as THREE.BufferAttribute;
+    cols.forEach((c, i) => attr.setXYZ(i, ...c));
+    attr.needsUpdate = true;
+  }
+
   /** Triangles and draw calls of the last frame (dev readout). */
   get stats() {
     return this.lastStats;
@@ -1230,7 +1308,8 @@ export class TowerRenderer {
 
   dispose() {
     for (const e of this.aircraft.values()) {
-      disposeObject(e.mesh);
+      e.nav.geometry.dispose();
+      e.landing.geometry.dispose();
       e.shadow.geometry.dispose();
       (e.shadow.material as THREE.Material).dispose();
     }
@@ -1243,7 +1322,7 @@ export class TowerRenderer {
     for (const p of this.puffs) p.sprite.material.dispose();
     this.smokeTex?.dispose();
     disposeAircraftAssets();
-    this.env?.dispose();
+    for (const t of this.envs.values()) t.dispose();
     this.renderer.dispose();
   }
 }
@@ -1303,11 +1382,6 @@ function lightMaterial(share?: THREE.ShaderMaterial): THREE.ShaderMaterial {
   });
 }
 
-/** Geometries are per aircraft; materials and textures are shared and freed by disposeAircraftAssets. */
-function disposeObject(o: THREE.Object3D) {
-  o.traverse((c) => (c as THREE.Mesh).geometry?.dispose());
-}
-
 /** Blurred top-down silhouette (nose up), used as a soft shadow on the ground. */
 function shadowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -1339,8 +1413,6 @@ function shadowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
-/** Below this visibility it is raining (the cab hears rain too), so the pavement is wet (m). */
-const RAIN_VIS_M = 5000;
 /** The departure runway's holding point is this close to its OSM holding position line (m). */
 const DEP_HOLD_M = 40;
 /** Tyre smoke lasts this long (s). */

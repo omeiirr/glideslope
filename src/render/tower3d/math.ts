@@ -88,10 +88,17 @@ export function aircraftPose(
 /** Sun used for lighting and shadows: early-afternoon, south-south-west. */
 export const SUN = { azimuth: 205, elevation: 34 };
 
+/** Lowest sun elevation used to place a decal shadow: a lower sun would throw it kilometres away. */
+const SHADOW_MIN_EL = 10;
+
 /** Ground position of an aircraft's shadow: displaced away from the sun, further the higher it flies. */
-export function shadowPoint(pos: P3, aglM: number): { x: number; z: number } {
-  const reach = aglM / Math.tan(SUN.elevation * DEG);
-  const away = (SUN.azimuth + 180) * DEG;
+export function shadowPoint(
+  pos: P3,
+  aglM: number,
+  sun = { azimuth: SUN.azimuth, elevation: SUN.elevation },
+): { x: number; z: number } {
+  const reach = aglM / Math.tan(Math.max(SHADOW_MIN_EL, sun.elevation) * DEG);
+  const away = (sun.azimuth + 180) * DEG;
   return { x: pos.x + Math.sin(away) * reach, z: pos.z - Math.cos(away) * reach };
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LIGHT, addLight, emptyLights, type LightSet } from './lights';
 import { airframe, liveryFor, type Livery } from './math';
 
@@ -62,10 +63,10 @@ function skin(l: Livery): THREE.CanvasTexture {
   return t;
 }
 
-const mats = new Map<string, THREE.MeshStandardMaterial>();
+const mats = new Map<string, THREE.Material>();
 function paint(color: string, roughness = 0.42): THREE.MeshStandardMaterial {
   const key = `${color}|${roughness}`;
-  let m = mats.get(key);
+  let m = mats.get(key) as THREE.MeshStandardMaterial | undefined;
   if (!m)
     mats.set(
       key,
@@ -127,17 +128,19 @@ export function buildAircraft(type: string, airline: string, lo = false): Aircra
     if (s < 0.1) pos.setY(i, pos.getY(i) - (1 - s / 0.1) ** 2 * r * 0.22);
   }
   fg.computeVertexNormals();
-  g.add(
-    new THREE.Mesh(
-      fg,
-      new THREE.MeshStandardMaterial({
+  const skinKey = `skin|${livery.body ?? ''}|${livery.cheat ?? ''}`;
+  let body = mats.get(skinKey);
+  if (!body)
+    mats.set(
+      skinKey,
+      (body = new THREE.MeshStandardMaterial({
         map: skin(livery),
         roughness: 0.42,
         metalness: 0.05,
         side: THREE.DoubleSide,
-      }),
-    ),
-  );
+      })),
+    );
+  g.add(new THREE.Mesh(fg, body));
 
   const semi = T.span / 2;
   const rootC = L * (T.prop ? 0.16 : 0.205);
@@ -311,15 +314,18 @@ export function buildAircraft(type: string, airline: string, lo = false): Aircra
   }
 
   if (T.prop) {
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(T.engD * 1.25, 20),
-      new THREE.MeshBasicMaterial({
-        color: '#30363e',
-        transparent: true,
-        opacity: 0.35,
-        side: THREE.DoubleSide,
-      }),
-    );
+    let discMat = mats.get('disc');
+    if (!discMat)
+      mats.set(
+        'disc',
+        (discMat = new THREE.MeshBasicMaterial({
+          color: '#30363e',
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide,
+        })),
+      );
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(T.engD * 1.25, 20), discMat);
     disc.position.set(0, -r * 0.2, -L * 0.5 - 0.1);
     g.add(disc);
   }
@@ -357,10 +363,84 @@ export function buildAircraft(type: string, airline: string, lo = false): Aircra
   return g;
 }
 
-/** Free the shared textures and materials (when the tower view closes). */
+/** Mirrored parts (scale -1) baked into a geometry face the wrong way: swap two corners of each triangle. */
+function flipWinding(geo: THREE.BufferGeometry) {
+  for (const attr of Object.values(geo.attributes) as THREE.BufferAttribute[]) {
+    const a = attr.array;
+    const n = attr.itemSize;
+    for (let t = 0; t < attr.count; t += 3)
+      for (let k = 0; k < n; k++) {
+        const i = (t + 1) * n + k;
+        const j = (t + 2) * n + k;
+        [a[i], a[j]] = [a[j]!, a[i]!];
+      }
+  }
+}
+
+export type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
+
+/** The visible meshes under `root` merged into one geometry per material, in root's frame; frees their geometry. */
+export function mergeByMaterial(root: THREE.Object3D): Part[] {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const local = new THREE.Matrix4();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.visible) return;
+    local.multiplyMatrices(inv, m.matrixWorld);
+    const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(local);
+    for (const k of Object.keys(geo.attributes))
+      if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    if (local.determinant() < 0) flipWinding(geo);
+    if (!geo.attributes.uv)
+      geo.setAttribute(
+        'uv',
+        new THREE.BufferAttribute(new Float32Array(geo.attributes.position!.count * 2), 2),
+      );
+    const mat = m.material as THREE.Material;
+    (byMat.get(mat) ?? byMat.set(mat, []).get(mat)!).push(geo);
+  });
+  root.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
+  return [...byMat].map(([mat, geos]) => {
+    const geo = mergeGeometries(geos)!;
+    geos.forEach((x) => x.dispose());
+    return { geo, mat };
+  });
+}
+
+/** One merged model per type and livery, shared by every live aircraft of that kind. */
+const models = new Map<string, { body: Part[]; gear: Part[]; data: AircraftMesh['userData'] }>();
+
+/**
+ * A live aircraft in about ten draw calls: the airframe merged by material, the gear (shown or hidden)
+ * merged on its own. Geometry is shared per type and livery, so callers must not dispose it.
+ */
+export function liveAircraft(type: string, airline: string): AircraftMesh {
+  const key = `${type}|${airline}`;
+  let t = models.get(key);
+  if (!t) {
+    const src = buildAircraft(type, airline);
+    const gear = src.userData.gear;
+    src.remove(gear);
+    t = { body: mergeByMaterial(src), gear: mergeByMaterial(gear), data: src.userData };
+    models.set(key, t);
+  }
+  const g = new THREE.Group() as AircraftMesh;
+  const gear = new THREE.Group();
+  for (const p of t.body) g.add(new THREE.Mesh(p.geo, p.mat));
+  for (const p of t.gear) gear.add(new THREE.Mesh(p.geo, p.mat));
+  g.add(gear);
+  g.userData = { ...t.data, gear };
+  return g;
+}
+
+/** Free the shared textures, materials and models (when the tower view closes). */
 export function disposeAircraftAssets() {
   for (const t of textures.values()) t.dispose();
   for (const m of mats.values()) m.dispose();
+  for (const m of models.values()) for (const p of [...m.body, ...m.gear]) p.geo.dispose();
   textures.clear();
   mats.clear();
+  models.clear();
 }

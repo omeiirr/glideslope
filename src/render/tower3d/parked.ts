@@ -4,53 +4,14 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildAircraft } from './aircraftMesh';
+import { buildAircraft, mergeByMaterial, type Part } from './aircraftMesh';
 import { airframe } from './math';
 import type { Bridge, Parked, Vehicle } from './stands';
 
-/** Mirrored parts (scale -1) baked into a geometry face the wrong way: swap two corners of each triangle. */
-function flipWinding(geo: THREE.BufferGeometry) {
-  for (const attr of Object.values(geo.attributes) as THREE.BufferAttribute[]) {
-    const a = attr.array;
-    const n = attr.itemSize;
-    for (let t = 0; t < attr.count; t += 3)
-      for (let k = 0; k < n; k++) {
-        const i = (t + 1) * n + k;
-        const j = (t + 2) * n + k;
-        [a[i], a[j]] = [a[j]!, a[i]!];
-      }
-  }
-}
-
-/** One aircraft model merged into one geometry per material, in the model's own frame. */
-function template(type: string, airline: string): { geo: THREE.BufferGeometry; mat: THREE.Material }[] {
-  const g = buildAircraft(type, airline, true);
-  g.updateMatrixWorld(true);
-  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  g.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.visible) return;
-    const mat = m.material as THREE.Material;
-    if (mat.transparent) return; // propeller discs
-    const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(
-      m.matrixWorld,
-    );
-    for (const k of Object.keys(geo.attributes))
-      if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-    if (m.matrixWorld.determinant() < 0) flipWinding(geo);
-    if (!geo.attributes.uv)
-      geo.setAttribute(
-        'uv',
-        new THREE.BufferAttribute(new Float32Array(geo.attributes.position!.count * 2), 2),
-      );
-    (byMat.get(mat) ?? byMat.set(mat, []).get(mat)!).push(geo);
-  });
-  g.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
-  return [...byMat].map(([mat, geos]) => {
-    const geo = mergeGeometries(geos)!;
-    geos.forEach((x) => x.dispose());
-    return { geo, mat };
-  });
+/** One low-detail aircraft model merged into one geometry per material (no propeller discs), in its own frame. */
+function template(type: string, airline: string): Part[] {
+  const parts = mergeByMaterial(buildAircraft(type, airline, true));
+  return parts.filter((p) => !p.mat.transparent || (p.geo.dispose(), false));
 }
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -123,7 +84,6 @@ export function apronObjects(
     m.compose(new THREE.Vector3(p.x, y, p.z), q.setFromAxisAngle(up, (-p.headingDeg * Math.PI) / 180), scale);
 
   // every parked aircraft merged into one mesh per material: a few dozen draw calls in all.
-  // The fuselage material is new per model, so fuselages are grouped by their (cached) livery texture.
   const templates = new Map<string, ReturnType<typeof template>>();
   const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
   for (const p of parked) {
@@ -132,16 +92,15 @@ export function apronObjects(
     const T = airframe(p.type);
     pose(p, (T.d / 2) * 0.6 + T.gearH + 0.28); // wheel base, as in buildAircraft
     for (const { geo, mat } of parts) {
-      const key = (mat as THREE.MeshStandardMaterial).map?.uuid ?? mat.uuid;
-      const b = buckets.get(key) ?? buckets.set(key, { mat, geos: [] }).get(key)!;
+      const b = buckets.get(mat.uuid) ?? buckets.set(mat.uuid, { mat, geos: [] }).get(mat.uuid)!;
       b.geos.push(geo.clone().applyMatrix4(m));
     }
   }
   for (const { mat, geos } of buckets.values()) {
     const geo = mergeGeometries(geos)!;
     geos.forEach((x) => x.dispose());
-    // own copy of the shared paint materials, so the floodlight glow does not reach the moving aircraft
-    const own = (mat as THREE.MeshStandardMaterial).map ? mat : mat.clone();
+    // own copy of the shared materials, so the floodlight glow does not reach the moving aircraft
+    const own = mat.clone();
     const mesh = new THREE.Mesh(geo, own);
     mesh.receiveShadow = true;
     objects.push(mesh);

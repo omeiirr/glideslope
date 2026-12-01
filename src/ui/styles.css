@@ -133,6 +133,19 @@ button {
   gap: 22px;
   align-items: center;
 }
+/* tower: more in the bar, and every pixel of height goes to the window */
+.topbar.topbar-tower {
+  gap: 12px;
+  padding: 8px 14px;
+}
+.topbar.topbar-tower .stats {
+  gap: 14px;
+}
+@media (max-width: 1500px) {
+  .topbar.topbar-tower .brand .mono {
+    display: none;
+  }
+}
 .btn {
   height: 34px;
   min-width: 34px;
@@ -298,6 +311,52 @@ button {
 }
 .strip.pending {
   border-style: dashed;
+}
+/* tower: an arrival close in without a landing clearance */
+.strip.noclr {
+  background: var(--amber-bg);
+  border-color: var(--red);
+}
+.badge-noclr {
+  border-radius: 3px;
+  background: var(--red);
+  color: #1a0606;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 6px;
+  padding: 0 4px;
+}
+.badge-tag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text);
+}
+.badge-wake {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--amber);
+  color: #1a1206;
+  font-family: var(--mono);
+  font-weight: 700;
+}
+/* tower: what an aircraft on the runway is doing, in a colour as well as the word */
+.strip .st-wait {
+  color: var(--amber);
+}
+.strip .st-roll {
+  color: var(--green);
+}
+.strip .st-land {
+  color: var(--blue-text);
+}
+.strip .st-vacate {
+  color: var(--text);
 }
 /* PAN PAN or minimum fuel: a word, not just a colour */
 .prio {
@@ -694,9 +753,9 @@ table.score td:last-child {
 .scope.tower-mode .help {
   bottom: calc(var(--desk-h) + 34px);
 }
-/* tower: below the view toolbar */
+/* tower: below the view toolbar (its height is measured: it can wrap on narrow windows) */
 .scope.tower-mode .tutorial {
-  top: 58px;
+  top: calc(var(--tools-bottom, 46px) + 12px);
 }
 .tutorial .say {
   font-family: var(--mono);
@@ -1115,6 +1174,20 @@ dl.defs dd {
 .radar-bay {
   flex: 0 0 280px;
 }
+.radar-zoom {
+  display: flex;
+  gap: 2px;
+}
+.radar-zoom button {
+  min-width: 22px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text2);
+  font-size: 11px;
+  line-height: 16px;
+}
 .ground-radar {
   position: relative;
   flex: 1 1 auto;
@@ -1189,6 +1262,71 @@ dl.defs dd {
   gap: 6px;
   align-items: center;
 }
+.tower-tools .chipbtn {
+  white-space: nowrap;
+}
+.tower-tools .chipbtn.poor {
+  color: var(--amber);
+}
+.bay .strip .row {
+  flex-wrap: wrap;
+}
+.tower-tools .chipbtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.tower-tools .seg button {
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.weather-wrap {
+  position: relative;
+}
+.weather-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(13, 20, 34, 0.96);
+  font-size: 12px;
+  color: var(--text2);
+  white-space: nowrap;
+}
+.weather-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.weather-panel .seg {
+  padding: 2px;
+}
+.weather-panel .seg button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.weather-panel p {
+  margin: 0;
+}
+/* drag to resize the desk; double-click or Home resets */
+.desk-handle {
+  flex: 0 0 6px;
+  margin-bottom: -6px;
+  position: relative;
+  z-index: 2;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.desk-handle:hover,
+.desk-handle:focus-visible {
+  background: var(--blue-line);
+}
 .tower-tools .chipbtn,
 .tower-tools .seg {
   font-size: 12px;
@@ -1227,7 +1365,7 @@ dl.defs dd {
 .tower-note {
   position: absolute;
   left: 50%;
-  top: 56px;
+  top: calc(var(--tools-bottom, 46px) + 10px);
   transform: translateX(-50%);
   padding: 5px 10px;
   border-radius: 6px;
@@ -1308,6 +1446,17 @@ dl.defs dd {
 .app.realistic .bay .strip.est .dim {
   color: #111;
   font-weight: 700;
+}
+.app.realistic .bay .strip [class*='st-'] {
+  color: #111;
+  font-weight: 700;
+}
+.app.realistic .bay .strip .badge-tag {
+  color: #111;
+  border-color: #555;
+}
+.app.realistic .bay .strip.noclr {
+  outline: 2px solid #c00;
 }
 .app.realistic .bay .strip.pending {
   /* faded, but its text keeps 4.5:1 (axe) */
@@ -1482,4 +1631,119 @@ dl.defs dd {
 }
 .menu-progress progress::-moz-progress-bar {
   background: var(--green, #7ad7a8);
+}
+
+.mic-meter {
+  display: inline-block;
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.mic-meter span {
+  display: block;
+  height: 100%;
+}
+
+/* debrief replay */
+.replay canvas {
+  display: block;
+  width: 100%;
+  height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.replay-time {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.replay-track {
+  position: relative;
+  flex: 1;
+  display: flex;
+}
+.replay-track input {
+  flex: 1;
+}
+.replay-tick {
+  position: absolute;
+  top: -6px;
+  width: 3px;
+  height: 6px;
+  margin-left: -1px;
+  cursor: pointer;
+  background: var(--amber);
+}
+.replay-tick.bad {
+  background: var(--red);
+}
+.replay-marks {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.replay-marks button {
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+.replay-marks button.bad {
+  border-left-color: var(--red);
+}
+.replay-marks button[aria-pressed='true'] {
+  background: var(--blue-bg);
+  border-color: var(--blue-line);
+}
+
+/* rain on the cab window: thin slanted streaks drifting down, faint so the view stays readable */
+.tower-rain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image:
+    repeating-linear-gradient(
+      100deg,
+      transparent 0 37px,
+      rgba(220, 230, 240, 0.35) 37px 38px,
+      transparent 38px 91px
+    ),
+    repeating-linear-gradient(
+      104deg,
+      transparent 0 53px,
+      rgba(220, 230, 240, 0.25) 53px 54px,
+      transparent 54px 127px
+    );
+  background-size:
+    100% 140px,
+    100% 210px;
+  mask-image: repeating-linear-gradient(180deg, #000 0 18px, transparent 18px 44px);
+  animation: rain 0.5s linear infinite;
+}
+@keyframes rain {
+  to {
+    background-position:
+      -12px 140px,
+      -18px 210px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tower-rain {
+    animation: none;
+  }
 }

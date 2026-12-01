@@ -65,6 +65,43 @@ export interface RadarTarget {
   airborne: boolean;
 }
 
+/** A label box, CSS px (x, y top-left). */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const overlaps = (a: Box, b: Box, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/**
+ * Pinned labels pushed apart along one axis (`dir` +1: right/down, -1: left/up), past each other and past
+ * fixed obstacles (the runway designators). Order along the axis is kept.
+ */
+export function spreadAlong(
+  boxes: readonly Box[],
+  axis: 'x' | 'y',
+  dir: 1 | -1,
+  obstacles: readonly Box[],
+  gap = 4,
+): Box[] {
+  const out = boxes.map((b) => ({ ...b }));
+  const order = out.map((_, i) => i).sort((i, j) => dir * (out[i]![axis] - out[j]![axis]));
+  const placed: Box[] = [...obstacles];
+  const len = axis === 'x' ? 'w' : 'h';
+  for (const i of order) {
+    const b = out[i]!;
+    for (let n = 0; n < 100; n++) {
+      const hit = placed.find((o) => overlaps(o, b, gap));
+      if (!hit) break;
+      b[axis] = dir > 0 ? hit[axis] + hit[len] + gap : hit[axis] - b[len] - gap;
+    }
+    placed.push(b);
+  }
+  return out;
+}
+
 /** The target nearest a click, within `r` px (pinned targets are picked where they are drawn). */
 export function pickTarget(f: RadarFrame, targets: readonly RadarTarget[], x: number, y: number, r = 12) {
   let best: number | null = null;
@@ -120,6 +157,14 @@ export class GroundRadar {
   private bgKey = '';
   private frame: RadarFrame | null = null;
   private targets: readonly RadarTarget[] = [];
+  /** The fitted frame (whole aerodrome), and the zoom into it: factor and centre (NM), null centre when fitted. */
+  private base: RadarFrame | null = null;
+  private zoom = 1;
+  private centre: Vec | null = null;
+  /** Runway designators on the map (CSS px): pinned labels keep clear of them. */
+  private designators: Box[] = [];
+  /** What the last frame drew: nothing changed, nothing redrawn. */
+  private drawn = '';
 
   private pal: (typeof PALETTES)[RadarPalette] = PALETTES.modern;
 
@@ -141,6 +186,31 @@ export class GroundRadar {
     this.bgKey = '';
   }
 
+  /** Zoom by `k` keeping the point under (x, y) CSS px in place (centre if omitted); `k` 0 fits the aerodrome. */
+  zoomAt(k: number, x?: number, y?: number) {
+    const base = this.base;
+    const f = this.frame;
+    if (!base || !f) return;
+    const z = k === 0 ? 1 : Math.max(1, Math.min(8, this.zoom * k));
+    this.zoom = z;
+    if (z === 1) {
+      this.centre = null;
+      return;
+    }
+    const px = x ?? f.w / 2;
+    const py = y ?? f.h / 2;
+    const p = { x: f.cx + (px - f.w / 2) / f.scale, y: f.cy - (py - f.h / 2) / f.scale };
+    const scale = base.scale * z;
+    // keep the view inside the fitted frame
+    const slackX = base.w / 2 / base.scale - base.w / 2 / scale;
+    const slackY = base.h / 2 / base.scale - base.h / 2 / scale;
+    const clamp = (v: number, c: number, d: number) => Math.max(c - d, Math.min(c + d, v));
+    this.centre = {
+      x: clamp(p.x - (px - f.w / 2) / scale, base.cx, slackX),
+      y: clamp(p.y + (py - f.h / 2) / scale, base.cy, slackY),
+    };
+  }
+
   draw(s: RadarScene) {
     const c = this.canvas;
     const dpr = window.devicePixelRatio || 1;
@@ -151,10 +221,20 @@ export class GroundRadar {
       c.width = Math.round(w * dpr);
       c.height = Math.round(h * dpr);
     }
-    const f = radarFrame(s.ap, w, h);
+    const base = (this.base = radarFrame(s.ap, w, h));
+    const f: RadarFrame = this.centre
+      ? { ...base, cx: this.centre.x, cy: this.centre.y, scale: base.scale * this.zoom }
+      : base;
     this.frame = f;
     this.targets = s.targets;
-    const key = `${c.width}x${c.height}:${!!this.ground}`;
+    const key = `${c.width}x${c.height}:${!!this.ground}:${f.cx},${f.cy},${f.scale}`;
+    const sig =
+      `${key}|${s.bearing.toFixed(2)},${s.fov.toFixed(2)},${s.cab.x},${s.cab.y}|` +
+      s.targets
+        .map((t) => `${t.id},${t.pos.x.toFixed(4)},${t.pos.y.toFixed(4)},${t.style},${t.label}`)
+        .join(';');
+    if (key === this.bgKey && sig === this.drawn) return;
+    this.drawn = sig;
     if (key !== this.bgKey) {
       this.bg = this.drawMap(s.ap, f, dpr);
       this.bgKey = key;
@@ -194,6 +274,7 @@ export class GroundRadar {
 
     g.font = '10px "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
     g.textBaseline = 'middle';
+    this.drawPinnedLabels(g, f, s.targets);
     for (const t of s.targets) {
       const p = targetPx(f, t.pos);
       const col = this.pal.target[t.style];
@@ -213,9 +294,6 @@ export class GroundRadar {
         g.closePath();
         g.fill();
         g.restore();
-        const right = p.x < w / 2;
-        g.textAlign = right ? 'left' : 'right';
-        g.fillText(t.label, p.x + (right ? 8 : -8), p.y + (p.y < 14 ? 6 : p.y > h - 14 ? -6 : 0));
       } else if (t.airborne) {
         g.beginPath();
         g.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
@@ -224,6 +302,53 @@ export class GroundRadar {
         g.fillRect(p.x - 3, p.y - 3, 6, 6);
       }
       if (t.style === 'selected' && !p.pinned) g.strokeRect(p.x - 6, p.y - 6, 12, 12);
+    }
+  }
+
+  /**
+   * Labels of the off-map targets. Arrivals all pin at about the same point on the edge, so their labels are
+   * spread along that edge, clear of each other and of the runway designators, with a leader line when moved.
+   */
+  private drawPinnedLabels(g: CanvasRenderingContext2D, f: RadarFrame, targets: readonly RadarTarget[]) {
+    const { w, h } = f;
+    const H = 12;
+    const groups = new Map<string, { t: RadarTarget; p: { x: number; y: number }; box: Box }[]>();
+    for (const t of targets) {
+      const p = targetPx(f, t.pos);
+      if (!p.pinned || !t.label) continue;
+      const tw = g.measureText(t.label).width + 4;
+      const horizontal = p.y <= EDGE_PX + 0.5 || p.y >= h - EDGE_PX - 0.5; // top or bottom edge
+      const right = p.x < w / 2;
+      const down = p.y < h / 2;
+      const box: Box = horizontal
+        ? { x: right ? p.x + 8 : p.x - 8 - tw, y: down ? p.y + 1 : p.y - 1 - H, w: tw, h: H }
+        : { x: right ? p.x + 8 : p.x - 8 - tw, y: p.y - H / 2, w: tw, h: H };
+      const key = horizontal ? `x${right ? 1 : -1}${down}` : `y${down ? 1 : -1}${right}`;
+      (groups.get(key) ?? groups.set(key, []).get(key)!).push({ t, p, box });
+    }
+    for (const [key, list] of groups) {
+      const axis = key[0] as 'x' | 'y';
+      const dir = key[1] === '-' ? -1 : 1;
+      const boxes = spreadAlong(
+        list.map((l) => l.box),
+        axis,
+        dir,
+        this.designators,
+      );
+      list.forEach(({ t, p, box }, i) => {
+        const b = boxes[i]!;
+        g.fillStyle = this.pal.target[t.style];
+        g.strokeStyle = this.pal.target[t.style];
+        if (Math.hypot(b.x - box.x, b.y - box.y) > 6) {
+          g.lineWidth = 0.6;
+          g.beginPath();
+          g.moveTo(p.x, p.y);
+          g.lineTo(b.x < p.x ? b.x + b.w : b.x, b.y + b.h / 2);
+          g.stroke();
+        }
+        g.textAlign = 'left';
+        g.fillText(t.label, b.x + 2, b.y + b.h / 2);
+      });
     }
   }
 
@@ -273,6 +398,7 @@ export class GroundRadar {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     const done = new Set<string>();
+    this.designators = [];
     for (const r of ap.runways) {
       const opp = reciprocalRunway(ap, r);
       if (done.has(r.id)) continue;
@@ -300,7 +426,11 @@ export class GroundRadar {
       ] as const) {
         if (!rw || ![ap.config.landing, ap.config.departure].includes(rw.id)) continue;
         const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-        g.fillText(rw.id, p.x - ((q.x - p.x) / len) * 11, p.y - ((q.y - p.y) / len) * 11);
+        const tx = p.x - ((q.x - p.x) / len) * 11;
+        const ty = p.y - ((q.y - p.y) / len) * 11;
+        g.fillText(rw.id, tx, ty);
+        const tw = g.measureText(rw.id).width + 4;
+        this.designators.push({ x: tx - tw / 2, y: ty - 6, w: tw, h: 12 });
       }
     }
     return c;

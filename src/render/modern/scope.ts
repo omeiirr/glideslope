@@ -33,8 +33,22 @@ const C = {
 const MONO = "'Atkinson Hyperlegible Mono Variable', 'Atkinson Hyperlegible Mono', monospace";
 
 /** Modern scope: smooth motion, intent lines, conflict prediction, friendly data blocks. */
+/** Data block corners: [right of the target, above it]. */
+const QUADS: [boolean, boolean][] = [
+  [true, true],
+  [false, true],
+  [true, false],
+  [false, false],
+];
+/** Last corner each data block used: kept while it is free, so blocks don't jump about between frames. */
+const lastQuad = new Map<number, number>();
+type Rect = { x: number; y: number; w: number; h: number };
+const hits = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
 export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   const hit: HitMap = { targets: [], labels: [] };
+  /** Conflict banners and data blocks already drawn: later data blocks take a free corner. */
+  const taken: Rect[] = [];
   const S = (p: Vec) => toScreen(view, p);
   const { sim } = scene;
   ctx.clearRect(0, 0, view.w, view.h);
@@ -223,6 +237,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       const w = Math.max(ctx.measureText(title).width, ctx.measureText(detail).width) + 16;
       const bx = mx + 30;
       const by = my - 44;
+      taken.push({ x: bx, y: by, w, h: 34 });
       ctx.fillStyle = hot ? '#2A1010' : '#2A1F0C';
       ctx.beginPath();
       ctx.roundRect(bx, by, w, 34, 5);
@@ -298,11 +313,19 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
     const w1 = ctx.measureText(line1 + (selected ? `  ${ac.type}` : '')).width;
     ctx.font = `11px ${MONO}`;
     const w = Math.max(w1, ctx.measureText(line2).width);
-    // leader direction: away from the final approach course so blocks on final don't stack
-    const right = ac.id % 2 === 0;
-    const up = ac.id % 4 < 2;
-    const bx = right ? p.x + 26 : p.x - 26 - w;
-    const by = up ? p.y - 38 : p.y + 14;
+    // corner: the last one used, else one by id (so blocks on final alternate), else the first free one
+    const place = (q: number) => {
+      const [r, u] = QUADS[q]!;
+      const x = r ? p.x + 26 : p.x - 26 - w;
+      const y = u ? p.y - 38 : p.y + 14;
+      return { r, u, x, y, box: { x: x - 8, y: y - 4, w: w + 16, h: 36 } };
+    };
+    const byId = (ac.id % 2 === 0 ? 0 : 1) + (ac.id % 4 < 2 ? 0 : 2);
+    const order = [lastQuad.get(ac.id) ?? byId, byId, 0, 1, 2, 3];
+    const q = order.find((i) => !taken.some((t) => hits(t, place(i).box))) ?? order[0]!;
+    lastQuad.set(ac.id, q);
+    const { r: right, u: up, x: bx, y: by, box } = place(q);
+    taken.push(box);
     ctx.strokeStyle = selected ? C.blue : '#6B7A93';
     ctx.lineWidth = 1;
     ctx.beginPath();

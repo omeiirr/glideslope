@@ -1,7 +1,7 @@
 import type { Settings } from '../game/settings';
 import type { AsrRequest, AsrResponse } from './asr.worker';
 import { vendorBase, WHISPER_NAME, type WhisperModel } from './models';
-import { VOICE_OFF, type VoiceState } from './voice';
+import { SILENT_RMS, VOICE_OFF, type VoiceState } from './voice';
 
 const RATE = 16000;
 /** Whisper invents words for near-silent or very short audio, so those are dropped. */
@@ -221,7 +221,7 @@ export class VoiceInput {
       this.recording = false;
       if (this.partialTimer) clearInterval(this.partialTimer);
       const audio = this.audio();
-      if (audio.length < RATE * MIN_SECONDS || rms(audio) < 0.003) return this.finish('');
+      if (audio.length < RATE * MIN_SECONDS || rms(audio) < SILENT_RMS) return this.finish('');
       this.finalId = this.nextId++;
       this.worker?.postMessage({
         type: 'transcribe',

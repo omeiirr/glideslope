@@ -1,12 +1,12 @@
 import { approachAdvice } from '../game/advice';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { EHAM, isOnGround, runwayById, typeName, type Aircraft, type Command } from '../core';
+import { DEG, EHAM, isOnGround, runwayById, typeName, type Aircraft, type Command } from '../core';
 import { SCENARIOS, type Scenario } from '../game/scenarios';
 import { phraseologyPct, weightsFor } from '../game/scoring';
-import type { Session } from '../game/session';
+import type { ReplayFrame, Session } from '../game/session';
 import type { Settings } from '../game/settings';
 import { RULE_TEXT, canonicalTransmission } from '../phraseology/phrases';
-import { webGpuHint, type VoiceState } from '../speech/voice';
+import { SILENT_RMS, webGpuHint, type VoiceState } from '../speech/voice';
 
 /** Modal behaviour: focus moves into the dialog, Tab stays inside, Escape closes, focus returns afterwards. */
 export function useDialog(onClose?: () => void) {
@@ -274,7 +274,11 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
       </select>
     </label>
   );
-  const toggle = (key: 'voice' | 'radioFx' | 'showTrails' | 'showIntent', label: string, hint?: string) => (
+  const toggle = (
+    key: 'voice' | 'radioFx' | 'showTrails' | 'showIntent' | 'autoCab',
+    label: string,
+    hint?: string,
+  ) => (
     <label class="form-row">
       <span>
         {label}
@@ -335,6 +339,7 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
             }}
           />
         </div>
+        <MicTest />
         {voice.status !== 'off' && (
           <p class="dim" style="font-size:12px">
             Voice status: {voice.status}
@@ -443,6 +448,11 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
             }
           />
         </label>
+        {toggle(
+          'autoCab',
+          'Tower: switch cab on select',
+          'Selecting an aircraft moves you to the cab that sees its runway (Tower West for arrivals, Centre for departures).',
+        )}
         {toggle('showTrails', 'Trails')}
         {toggle(
           'showIntent',
@@ -460,7 +470,216 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
   );
 }
 
+/** Microphone check: a live input level, so a quiet or wrong microphone shows up before a session. Audio stays local. */
+function MicTest() {
+  const [level, setLevel] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const start = async () => {
+    setError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AudioContext();
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let raf = 0;
+      const tick = () => {
+        an.getFloatTimeDomainData(buf);
+        setLevel(Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length));
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+      stop.current = () => {
+        cancelAnimationFrame(raf);
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close();
+        stop.current = null;
+        setLevel(null);
+      };
+    } catch {
+      setError('No microphone, or permission was refused.');
+    }
+  };
+  // log scale: speech is about 0.01–0.2 RMS
+  const pct = level === null ? 0 : Math.max(0, Math.min(100, ((Math.log10(level) + 3) / 2.5) * 100));
+  const quiet = level !== null && level < SILENT_RMS;
+  return (
+    <div class="form-row">
+      <span>
+        Microphone test
+        <small>
+          {level === null
+            ? error || 'Speak and watch the level. Nothing is recorded or sent.'
+            : quiet
+              ? 'Too quiet: this would be dropped as silence. Speak up or pick another microphone.'
+              : 'Good level.'}
+        </small>
+      </span>
+      <span style="display:flex;align-items:center;gap:8px">
+        {level !== null && (
+          <span
+            class="mic-meter"
+            role="meter"
+            aria-label="Microphone level"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(pct)}
+          >
+            <span style={{ width: `${pct}%`, background: quiet ? 'var(--amber)' : 'var(--green)' }} />
+          </span>
+        )}
+        <button
+          type="button"
+          class="btn small"
+          onClick={() => (stop.current ? stop.current() : void start())}
+        >
+          {level === null ? 'Test' : 'Stop'}
+        </button>
+      </span>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ debrief
+
+/** Replay map radius (NM around the airport): the tower's final and runways, or the approach airspace. */
+const replayRange = (tower: boolean) => (tower ? 14 : 45);
+
+/** The session on a small map with a timeline; each fault is a button that jumps to it. */
+function Replay({ session }: { session: Session }) {
+  const frames = session.replay;
+  const marks = session.replayMarks;
+  const [i, setI] = useState(() => {
+    const first = marks[0];
+    return first ? frameAt(frames, first.t) : frames.length - 1;
+  });
+  const [mark, setMark] = useState<number | null>(marks.length ? 0 : null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const f = frames[Math.min(i, frames.length - 1)]!;
+  const t0 = frames[0]!.t;
+  const t1 = frames.at(-1)!.t;
+  const focus = mark === null ? '' : marks[mark]!.text;
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    const g = c.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#0a0f1a';
+    g.fillRect(0, 0, w, h);
+    const k = Math.min(w, h) / 2 / replayRange(session.tower);
+    const px = (p: { x: number; y: number }) => ({ x: w / 2 + p.x * k, y: h / 2 - p.y * k });
+    g.strokeStyle = '#5a6a84';
+    g.lineWidth = 2;
+    for (const r of EHAM.runways) {
+      const a = px(r.pos);
+      const len = r.lengthFt / 6076;
+      const b = px({
+        x: r.pos.x + Math.sin(r.heading * DEG) * len,
+        y: r.pos.y + Math.cos(r.heading * DEG) * len,
+      });
+      g.beginPath();
+      g.moveTo(a.x, a.y);
+      g.lineTo(b.x, b.y);
+      g.stroke();
+    }
+    // the last 30 s as a fading trail
+    for (let j = Math.max(0, i - 15); j < i; j++)
+      for (const a of frames[j]!.ac) {
+        const p = px(a);
+        g.fillStyle = `rgba(139,151,171,${(0.5 * (j - i + 16)) / 16})`;
+        g.fillRect(p.x - 1, p.y - 1, 2, 2);
+      }
+    g.font = '10px "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+    g.textBaseline = 'middle';
+    for (const a of f.ac) {
+      const p = px(a);
+      const hot = !!focus && focus.includes(a.cs);
+      g.fillStyle = hot ? '#ff6b6b' : a.dep ? '#9adcff' : '#e6ebf2';
+      if (a.dep) {
+        g.beginPath();
+        g.moveTo(p.x - 4, p.y - 3);
+        g.lineTo(p.x + 4, p.y - 3);
+        g.lineTo(p.x, p.y + 4);
+        g.fill();
+      } else g.fillRect(p.x - 3, p.y - 3, 6, 6);
+      if (hot) {
+        g.strokeStyle = '#ff6b6b';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(p.x, p.y, 9, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.fillText(`${a.cs} ${Math.round(a.alt / 100)}`, p.x + 7, p.y - 7);
+    }
+  }, [i, focus]);
+  const jump = (m: number) => {
+    setMark(m);
+    setI(frameAt(frames, marks[m]!.t));
+  };
+  return (
+    <section class="replay" aria-label="Replay">
+      <h2>Replay</h2>
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={`Traffic at ${session.clockAt(f.t)}: ${f.ac.length} aircraft.${focus ? ' ' + focus : ''}`}
+      />
+      <div class="replay-time">
+        <span class="mono">{session.clockAt(f.t)}</span>
+        <span class="replay-track">
+          {marks.map((m, j) => (
+            <span
+              aria-hidden="true"
+              class={`replay-tick ${m.tone}`}
+              style={{ left: `${((m.t - t0) / Math.max(1, t1 - t0)) * 100}%` }}
+              onClick={() => jump(j)}
+            />
+          ))}
+          <input
+            type="range"
+            min={0}
+            max={frames.length - 1}
+            value={i}
+            aria-label="Replay time"
+            aria-valuetext={session.clockAt(f.t)}
+            onInput={(e) => {
+              setI(+(e.target as HTMLInputElement).value);
+              setMark(null);
+            }}
+          />
+        </span>
+      </div>
+      {marks.length > 0 ? (
+        <ul class="replay-marks">
+          {marks.map((m, j) => (
+            <li>
+              <button type="button" aria-pressed={mark === j} class={m.tone} onClick={() => jump(j)}>
+                <span class="mono">{session.clockAt(m.t)}</span> {m.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="dim">Nothing went wrong: no faults to replay.</p>
+      )}
+    </section>
+  );
+}
+
+/** The replay frame at or just before sim time `t`. */
+function frameAt(frames: readonly ReplayFrame[], t: number): number {
+  let j = 0;
+  while (j + 1 < frames.length && frames[j + 1]!.t <= t) j++;
+  return j;
+}
 
 export function Debrief({
   session,
@@ -561,6 +780,7 @@ export function Debrief({
                 </tr>
               </tbody>
             </table>
+            {session.replay.length > 1 && <Replay session={session} />}
             {missed.length > 0 && (
               <>
                 <h2>Readback errors you missed</h2>

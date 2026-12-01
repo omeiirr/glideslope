@@ -4,6 +4,7 @@ import {
   DEG,
   EHAM,
   FT_PER_NM,
+  RAIN_VIS_M,
   TICK,
   dist,
   isOnGround,
@@ -28,6 +29,11 @@ import { dcbButton as B } from './realistic';
 
 const CAB_FOV = 26;
 const BINO_FOV = 2.6;
+/** A shorter press of B toggles the binoculars; a longer one is hold-to-look (ms). */
+const BINO_TAP_MS = 250;
+/** Desk height limits when dragging its top edge (px). */
+const DESK_MIN = 120;
+const DESK_KEY = 'vectors.deskH';
 const DEFAULT_DEPRESSION = 1.6;
 /** Aircraft further than this from the cab get no label. */
 const LABEL_RANGE_NM = 15;
@@ -95,6 +101,16 @@ export function TowerView({
     () => (EHAM.towers.find((t) => t.runways.includes(EHAM.config.landing)) ?? EHAM.towers[0]!).id,
   );
   const [bino, setBino] = useState(false);
+  const [weatherOpen, setWeatherOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [deskH, setDeskH] = useState<number | null>(() => {
+    try {
+      const v = Number(localStorage.getItem(DESK_KEY));
+      return v >= DESK_MIN ? v : null;
+    } catch {
+      return null;
+    }
+  });
   const [tod, setTod] = useState<TimeOfDay>(session.scenario.timeOfDay ?? 'day');
   const [labels, setLabels] = useState<LabelMode>(realistic ? 'off' : 'all');
   useEffect(() => setLabels(realistic ? 'off' : 'all'), [realistic]);
@@ -108,7 +124,14 @@ export function TowerView({
   const [attribution, setAttribution] = useState('');
   const cab = EHAM.towers.find((t) => t.id === cabId)!;
   // view state read by the frame loop without re-rendering
-  const look = useRef({ yaw: 0, depression: DEFAULT_DEPRESSION, bearing: cab.viewBearing });
+  // fov: the free zoom (mouse wheel), from the cab's 26° down to the binoculars' 2.6°; slew: turning to an aircraft
+  const look = useRef({
+    yaw: 0,
+    depression: DEFAULT_DEPRESSION,
+    bearing: cab.viewBearing,
+    fov: CAB_FOV,
+    slew: null as number | null,
+  });
   const live = useRef({ session, cab, bino, labels, realistic });
   live.current = { session, cab, bino, labels, realistic };
   const todRef = useRef(tod);
@@ -123,15 +146,72 @@ export function TowerView({
   ceilRef.current = ceil;
   useEffect(() => rendererRef.current?.setCeiling(ceil), [ceil]);
   const anchors = useRef<Anchor[]>([]);
+  /** Bottom of the view toolbar (px in the window): labels, the lesson card and notes go below it. */
+  const toolsBottom = useRef(50);
+  useEffect(() => {
+    const tools = toolsRef.current;
+    const scope = tools?.closest<HTMLElement>('.scope');
+    if (!tools || !scope) return;
+    const ro = new ResizeObserver(() => {
+      toolsBottom.current = tools.hidden ? 8 : tools.offsetTop + tools.offsetHeight;
+      // Realistic hides the toolbar: the lesson card keeps its usual place below the display control bar
+      if (tools.hidden) scope.style.removeProperty('--tools-bottom');
+      else scope.style.setProperty('--tools-bottom', `${toolsBottom.current}px`);
+    });
+    ro.observe(tools);
+    return () => {
+      ro.disconnect();
+      scope.style.removeProperty('--tools-bottom');
+    };
+  }, []);
+  // desk height: dragged by its top edge, kept for next time (a per-browser convenience)
+  useEffect(() => {
+    const scope = toolsRef.current?.closest<HTMLElement>('.scope');
+    if (!scope) return;
+    if (deskH === null) scope.style.removeProperty('--desk-h');
+    else scope.style.setProperty('--desk-h', `${deskH}px`);
+    try {
+      if (deskH === null) localStorage.removeItem(DESK_KEY);
+      else localStorage.setItem(DESK_KEY, String(deskH));
+    } catch {
+      /* storage unavailable: the height just isn't kept */
+    }
+    return () => scope.style.removeProperty('--desk-h');
+  }, [deskH]);
+  const maxDesk = () => Math.max(DESK_MIN, Math.round(window.innerHeight * 0.6));
+  const resizeDesk = (h: number) => setDeskH(Math.max(DESK_MIN, Math.min(maxDesk(), Math.round(h))));
+  const deskDrag = useRef<{ y: number; h: number } | null>(null);
 
-  const resetLook = () => Object.assign(look.current, { yaw: 0, depression: DEFAULT_DEPRESSION });
-  const turn = (deg: number) => (look.current.yaw += deg * (live.current.bino ? 0.1 : 1));
+  // optional: selecting an aircraft moves to the cab that sees its runway
+  const autoCab = session.settings.autoCab;
+  useEffect(() => {
+    if (!autoCab || session.selectedId === null) return;
+    const ac = session.sim.byId(session.selectedId);
+    const rwy = ac && (ac.kind === 'arrival' ? EHAM.config.landing : EHAM.config.departure);
+    const t = rwy && EHAM.towers.find((x) => x.runways.includes(rwy));
+    if (t && t.id !== live.current.cab.id) pickCab(t.id);
+  }, [session.selectedId, autoCab]);
+
+  const resetLook = () =>
+    Object.assign(look.current, { yaw: 0, depression: DEFAULT_DEPRESSION, fov: CAB_FOV, slew: null });
+  /** Turning and tilting slow down with the zoom. */
+  const fovNow = () => (live.current.bino ? BINO_FOV : look.current.fov);
+  const turn = (deg: number) => {
+    look.current.slew = null;
+    look.current.yaw += (deg * fovNow()) / CAB_FOV;
+  };
   /** Look down (positive) or up, within the range dragging allows. */
-  const tilt = (deg: number) =>
-    (look.current.depression = Math.max(
+  const tilt = (deg: number) => {
+    look.current.slew = null;
+    look.current.depression = Math.max(
       -20,
-      Math.min(40, look.current.depression + deg * (live.current.bino ? 0.1 : 1)),
-    ));
+      Math.min(40, look.current.depression + (deg * fovNow()) / CAB_FOV),
+    );
+  };
+  /** Turn the view smoothly to an aircraft (F, or double-click a strip or radar target), without the binoculars. */
+  const lookAt = (id: number | null) => {
+    if (id !== null && id >= 0) look.current.slew = id;
+  };
   /** Binoculars: Tab / Shift+Tab steps through the aircraft in view range, nearest first. */
   const cycle = (step: number) => {
     const { session: s, cab: c } = live.current;
@@ -162,16 +242,26 @@ export function TowerView({
     const auto = new AutoQuality();
     let quality: Quality | null = null;
     let lastNow = 0;
+    // nearest parked aircraft to the cab (its APU is heard): both are static, so worked out once per cab
+    let apron = { cab: '', n: 0, m: Infinity };
+    // label sizes, measured again only when a label's text or style changes (offsetWidth forces a layout)
+    const labelSize = new Map<number, { key: string; w: number; h: number }>();
     const frame = (now: number) => {
       const { session: s, cab: c, bino: zoom, labels: mode, realistic: real } = live.current;
       // graphics: the setting, or Auto stepping down while frames are slow (measured once the airport is in)
       const g = s.settings.graphics;
       if (g === 'auto' && ready && lastNow) auto.frame(now - lastNow);
-      lastNow = now;
       const q = g === 'auto' ? auto.level : g;
       if (q !== quality) renderer!.setQuality((quality = q));
+      const dt = Math.min(0.1, (now - (lastNow || now)) / 1000);
       s.frame(now);
       const eye = eyePosition(c);
+      if (apron.cab !== c.id || apron.n !== parkedRef.current.length)
+        apron = {
+          cab: c.id,
+          n: parkedRef.current.length,
+          m: Math.min(Infinity, ...parkedRef.current.map((p) => Math.hypot(p.x - eye.x, p.z - eye.z))),
+        };
       const list = s.sim.aircraft.map((ac) => ({
         id: ac.id,
         kind: ac.kind,
@@ -201,7 +291,7 @@ export function TowerView({
         ],
         windKt: s.sim.env.wind.speed,
         visM: s.visibilityM,
-        apronM: Math.min(Infinity, ...parkedRef.current.map((p) => Math.hypot(p.x - eye.x, p.z - eye.z))),
+        apronM: apron.m,
         paused: s.paused,
       });
       // the stop bar goes off for a departure cleared onto the runway, until it is past it
@@ -213,14 +303,27 @@ export function TowerView({
             dist(a.pos, DEP_HOLD) * 1852 < STOP_BAR_CLEAR_M,
         ),
       );
-      let bearing = c.viewBearing + look.current.yaw;
-      let depression = look.current.depression;
+      const L = look.current;
+      // slewing towards an aircraft: ease yaw and depression onto it, then stop
+      const slewTo = L.slew !== null && !zoom ? list.find((a) => a.id === L.slew) : undefined;
+      if (L.slew !== null && !slewTo) L.slew = null;
+      if (slewTo) {
+        const aim = aimAt(eye, slewTo.pose.pos);
+        const dYaw = ((aim.bearing - c.viewBearing - L.yaw + 540) % 360) - 180;
+        const dDep = aim.depression - L.depression;
+        const k = 1 - Math.exp(-dt * 5);
+        L.yaw += dYaw * k;
+        L.depression += dDep * k;
+        if (Math.abs(dYaw) < 0.2 && Math.abs(dDep) < 0.2) L.slew = null;
+      }
+      let bearing = c.viewBearing + L.yaw;
+      let depression = L.depression;
       // binoculars follow the selected aircraft
       const target = zoom ? list.find((a) => a.id === s.selectedId) : undefined;
       if (target) ({ bearing, depression } = aimAt(eye, target.pose.pos));
-      look.current.bearing = bearing;
+      L.bearing = bearing;
       const t0 = performance.now();
-      const fov = zoom ? BINO_FOV : CAB_FOV;
+      const fov = zoom ? BINO_FOV : L.fov;
       anchors.current = renderer!.render([...list, ...ghosts], { eye, bearing, depression, fov });
       // fov is vertical: the radar's view cone needs the horizontal angle
       const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
@@ -275,17 +378,20 @@ export function TowerView({
             els.has(a.id) &&
             (mode === 'all' ? a.dist < LABEL_RANGE_NM * 1852 : mode === 'selected' && a.id === s.selectedId),
         );
-        const tools = box.parentElement?.querySelector<HTMLElement>('.tower-tools');
-        const top = tools ? tools.offsetTop + tools.offsetHeight + 6 : 8;
+        const top = toolsBottom.current + 6;
         const placed = layoutLabels(
           wanted.map((a) => {
             const el = els.get(a.id)!;
+            const key = el.className + el.textContent;
+            let size = labelSize.get(a.id);
+            if (size?.key !== key)
+              labelSize.set(a.id, (size = { key, w: el.offsetWidth, h: el.offsetHeight }));
             return {
               id: a.id,
               x: a.x,
               y: a.y,
-              w: el.offsetWidth,
-              h: el.offsetHeight,
+              w: size.w,
+              h: size.h,
               priority: a.id === s.selectedId,
               dist: a.dist,
             };
@@ -299,7 +405,9 @@ export function TowerView({
           els.get(p.id)!.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
         }
         for (const [id, el] of els) el.style.visibility = shown.has(id) ? '' : 'hidden';
+        for (const id of labelSize.keys()) if (!els.has(id)) labelSize.delete(id);
       }
+      lastNow = now;
       raf = requestAnimationFrame(frame);
     };
 
@@ -386,12 +494,17 @@ export function TowerView({
     };
   }, [session]);
 
-  // keys: 1/2 cab, hold B binoculars, arrows look around and up/down. Never while typing.
+  // keys: 1/2 cab, B binoculars (tap toggles, hold to look), F look at the selected aircraft, arrows look around
+  // and up/down. Never while typing.
   useEffect(() => {
+    let bDown: { t: number; was: boolean } | null = null;
     const down = (e: KeyboardEvent) => {
       if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'b' && !e.repeat) setBino(true);
+      if (k === 'b' && !e.repeat) {
+        bDown = { t: performance.now(), was: live.current.bino };
+        setBino(true);
+      } else if (k === 'f' && !e.repeat) lookAt(live.current.session.selectedId);
       else if (k === 'l' && !e.repeat) setLabels((m) => NEXT_LABELS[m]);
       else if (e.key === 'Tab' && live.current.bino) cycle(e.shiftKey ? -1 : 1);
       else if (k === 'arrowleft') turn(-5);
@@ -402,7 +515,11 @@ export function TowerView({
       else return;
       e.preventDefault();
     };
-    const up = (e: KeyboardEvent) => e.key.toLowerCase() === 'b' && setBino(false);
+    const up = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'b' || !bDown) return;
+      if (bDown.was || performance.now() - bDown.t > BINO_TAP_MS) setBino(false);
+      bDown = null;
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => {
@@ -424,11 +541,19 @@ export function TowerView({
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
-    const perPx = (bino ? BINO_FOV : CAB_FOV) / canvasRef.current!.clientHeight;
+    const perPx = fovNow() / canvasRef.current!.clientHeight;
+    look.current.slew = null;
     look.current.yaw -= dx * perPx;
     look.current.depression = Math.max(-20, Math.min(40, look.current.depression - dy * perPx));
     d.x = e.clientX;
     d.y = e.clientY;
+  };
+  /** Mouse wheel: zoom between the cab's field of view and the binoculars'. */
+  const onWheel = (e: WheelEvent) => {
+    if (bino) return;
+    e.preventDefault();
+    const L = look.current;
+    L.fov = Math.max(BINO_FOV, Math.min(CAB_FOV, L.fov * (e.deltaY < 0 ? 1 / 1.2 : 1.2)));
   };
   const onUp = (e: PointerEvent) => {
     const d = drag.current;
@@ -522,7 +647,9 @@ export function TowerView({
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
+          onWheel={onWheel}
         />
+        {vis < RAIN_VIS_M && <div class="tower-rain" aria-hidden="true" />}
         {bino && <div class="tower-bino" aria-hidden="true" />}
         <div ref={labelsRef} class="tower-labels">
           {session.sim.aircraft.map((ac) => {
@@ -576,19 +703,40 @@ export function TowerView({
             {log}
           </>
         )}
-        <div class="tower-tools" hidden={realistic}>
+        <div ref={toolsRef} class="tower-tools" hidden={realistic}>
           <span class="chipbtn mono">
-            {cab.name.toUpperCase()} · {bearingText}° · {Math.round((cab.eyeHeightFt / FT_PER_NM) * 1852)} m
+            {cabShort(cab.name)} · {bearingText}° · {Math.round((cab.eyeHeightFt / FT_PER_NM) * 1852)} m
           </span>
           <span role="group" aria-label="Tower cab" class="seg">
             {EHAM.towers.map((t, i) => (
-              <button type="button" key={t.id} aria-pressed={t.id === cabId} onClick={() => pickCab(t.id)}>
-                {t.name} · {t.runways.join(', ')} <kbd>{i + 1}</kbd>
+              <button
+                type="button"
+                key={t.id}
+                aria-pressed={t.id === cabId}
+                aria-label={`${t.name} cab, runway ${t.runways.join(', ')}`}
+                onClick={() => pickCab(t.id)}
+              >
+                {t.name.replace(/^Tower /, '')} · {t.runways.join(', ')} <kbd>{i + 1}</kbd>
               </button>
             ))}
           </span>
-          <button type="button" class="chipbtn" aria-pressed={bino} onClick={() => setBino(!bino)}>
+          <button
+            type="button"
+            class="chipbtn"
+            aria-pressed={bino}
+            title="Tap B to toggle, hold B to look"
+            onClick={() => setBino(!bino)}
+          >
             Binoculars <kbd>B</kbd>
+          </button>
+          <button
+            type="button"
+            class="chipbtn"
+            title="Turn the view to the selected aircraft"
+            disabled={session.selectedId === null}
+            onClick={() => lookAt(session.selectedId)}
+          >
+            Look <kbd>F</kbd>
           </button>
           <button type="button" class="chipbtn" aria-label="Look left" onClick={() => turn(-10)}>
             ◀
@@ -597,7 +745,7 @@ export function TowerView({
             ▶
           </button>
           <button type="button" class="chipbtn" onClick={resetLook}>
-            Reset view
+            Reset
           </button>
           <button
             type="button"
@@ -607,57 +755,33 @@ export function TowerView({
           >
             Labels: {LABELS_TEXT[labels]} <kbd>L</kbd>
           </button>
-          {tod !== 'day' && (
-            <span role="group" aria-label="Runway light brightness" class="seg">
-              <button
-                type="button"
-                aria-label="Dim the runway lights"
-                disabled={lightStage <= 1}
-                onClick={() => setLightStage(lightStage - 1)}
-              >
-                −
-              </button>
-              <span class="seg-label" aria-live="polite">
-                Lights {lightStage}/5
-              </span>
-              <button
-                type="button"
-                aria-label="Brighten the runway lights"
-                disabled={lightStage >= 5}
-                onClick={() => setLightStage(lightStage + 1)}
-              >
-                +
-              </button>
-            </span>
-          )}
-          <button
-            type="button"
-            class="chipbtn"
-            aria-label={`Time of day: ${tod}. Change to ${NEXT_TOD[tod]}`}
-            onClick={() => setTod(NEXT_TOD[tod])}
-          >
-            {TOD_LABEL[tod]}
-          </button>
-          {visAdjustable && (
+          <span class="weather-wrap">
             <button
               type="button"
-              class="chipbtn"
-              aria-label={`Visibility: ${visibilityText(vis)}. Change to ${visibilityText(nextVis(vis))}`}
-              onClick={() => session.setVisibility(nextVis(vis))}
+              class={`chipbtn ${vis < 1500 || (ceil !== null && ceil < 1000) ? 'poor' : ''}`}
+              title="Time of day, runway lights, visibility and cloud"
+              aria-expanded={weatherOpen}
+              aria-controls="tower-weather"
+              onClick={() => setWeatherOpen(!weatherOpen)}
             >
-              Vis {visibilityText(vis)}
+              {TOD_LABEL[tod]} · {visibilityText(vis)}
+              {ceil !== null && ` · ${cloudText(ceil)}`} ▾
             </button>
-          )}
-          {visAdjustable && (
-            <button
-              type="button"
-              class="chipbtn"
-              aria-label={`Cloud: ${cloudText(ceil)}. Change to ${cloudText(nextCeil(ceil))}`}
-              onClick={() => session.setCeiling(nextCeil(ceil))}
-            >
-              {ceil === null ? 'No ceiling' : `Cloud ${cloudText(ceil)}`}
-            </button>
-          )}
+            {weatherOpen && (
+              <WeatherPanel
+                onClose={() => setWeatherOpen(false)}
+                tod={tod}
+                setTod={setTod}
+                lightStage={lightStage}
+                setLightStage={setLightStage}
+                adjustable={visAdjustable}
+                vis={vis}
+                setVis={(v) => session.setVisibility(v)}
+                ceil={ceil}
+                setCeil={(c) => session.setCeiling(c)}
+              />
+            )}
+          </span>
         </div>
 
         {bino && (
@@ -680,14 +804,131 @@ export function TowerView({
         )}
         <div class="tower-credit">A stand-in Approach feeds the arrivals onto the ILS. {attribution}</div>
       </div>
+      <div
+        class="desk-handle"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Desk height (arrow keys; Home resets)"
+        aria-valuemin={DESK_MIN}
+        aria-valuemax={maxDesk()}
+        aria-valuenow={deskH ?? undefined}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          const desk = (e.currentTarget as HTMLElement).nextElementSibling as HTMLElement | null;
+          deskDrag.current = { y: e.clientY, h: desk?.offsetHeight ?? 220 };
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const d = deskDrag.current;
+          if (d) resizeDesk(d.h + d.y - e.clientY);
+        }}
+        onPointerUp={() => (deskDrag.current = null)}
+        onDblClick={() => setDeskH(null)}
+        onKeyDown={(e) => {
+          const desk = (e.currentTarget as HTMLElement).nextElementSibling as HTMLElement | null;
+          const h = desk?.offsetHeight ?? 220;
+          if (e.key === 'ArrowUp') resizeDesk(h + 20);
+          else if (e.key === 'ArrowDown') resizeDesk(h - 20);
+          else if (e.key === 'Home') setDeskH(null);
+          else return;
+          e.preventDefault();
+        }}
+      />
       <TowerDesk
         session={session}
         radarRef={radarCanvas}
-        onRadarClick={(x, y) => {
+        onRadarClick={(x, y, andLook) => {
           const id = radar.current?.pick(x, y) ?? null;
           session.select(id !== null && id < 0 ? null : id); // scenery traffic can't be selected
+          if (andLook) lookAt(id);
+        }}
+        onRadarZoom={(k, x, y) => radar.current?.zoomAt(k, x, y)}
+        onLook={(id) => {
+          session.select(id);
+          lookAt(id);
         }}
       />
+    </div>
+  );
+}
+
+/** Time of day, runway lights, visibility and cloud, in one popover off the toolbar. */
+function WeatherPanel(p: {
+  onClose: () => void;
+  tod: TimeOfDay;
+  setTod: (t: TimeOfDay) => void;
+  lightStage: number;
+  setLightStage: (n: number) => void;
+  adjustable: boolean;
+  vis: number;
+  setVis: (m: number) => void;
+  ceil: number | null;
+  setCeil: (ft: number | null) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('button')?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      p.onClose();
+      (ref.current?.previousElementSibling as HTMLElement | null)?.focus();
+    };
+    const click = (e: MouseEvent) => {
+      if (!ref.current?.parentElement?.contains(e.target as Node)) p.onClose();
+    };
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('pointerdown', click);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('pointerdown', click);
+    };
+  }, []);
+  const seg = <T,>(label: string, opts: [T, string][], value: T, set: (v: T) => void) => (
+    <div class="weather-row">
+      <span>{label}</span>
+      <span role="group" aria-label={label} class="seg">
+        {opts.map(([v, text]) => (
+          <button type="button" key={text} aria-pressed={v === value} onClick={() => set(v)}>
+            {text}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+  return (
+    <div ref={ref} id="tower-weather" class="weather-panel" role="group" aria-label="Weather and lights">
+      {seg(
+        'Time',
+        (['day', 'dusk', 'night'] as const).map((t) => [t, TOD_LABEL[t]]),
+        p.tod,
+        p.setTod,
+      )}
+      {p.tod !== 'day' &&
+        seg(
+          'Runway lights',
+          [1, 2, 3, 4, 5].map((n) => [n, String(n)]),
+          p.lightStage,
+          p.setLightStage,
+        )}
+      {p.adjustable ? (
+        <>
+          {seg(
+            'Visibility',
+            VIS_STEPS.map((v) => [v, visibilityText(v)]),
+            p.vis,
+            p.setVis,
+          )}
+          {seg(
+            'Cloud',
+            CEIL_STEPS.map((c) => [c, c === null ? 'None' : cloudText(c)]),
+            p.ceil,
+            p.setCeil,
+          )}
+        </>
+      ) : (
+        <p class="dim">This scenario sets its own weather.</p>
+      )}
     </div>
   );
 }

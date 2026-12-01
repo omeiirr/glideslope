@@ -43,3 +43,6 @@ export function webGpuHint(reason: 'no-webgpu' | 'base-failed', ua: string, mode
 }
 
 export const VOICE_OFF: VoiceState = { status: 'off', progress: 0, partial: '' };
+
+/** Below this RMS level a push-to-talk recording is dropped as silence. */
+export const SILENT_RMS = 0.003;

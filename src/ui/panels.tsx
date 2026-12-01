@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { EHAM, dist, isOnGround, priorityTag, runwayFrame, type Aircraft } from '../core';
-import { cloudText, visibilityText, type LogEntry, type Session } from '../game/session';
+import type { LogEntry, Session } from '../game/session';
 import type { Settings } from '../game/settings';
 import { RULE_TEXT, chip } from '../phraseology/phrases';
 import type { ParseResult } from '../phraseology/parser';
@@ -55,7 +55,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
   const left = session.remainingSec;
   const speeds = [1, 2, 4, 8];
   return (
-    <header class="topbar">
+    <header class={`topbar ${session.tower ? 'topbar-tower' : ''}`}>
       <div class="brand">
         <svg
           width="22"
@@ -107,26 +107,13 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
           <span class="dim">QNH </span>
           {session.sim.qnh}
         </div>
-        {session.tower && (
-          <div title="Prevailing visibility">
-            <span class="dim">Vis </span>
-            <span style={session.visibilityM < 1500 ? { color: 'var(--amber)' } : undefined}>
-              {visibilityText(session.visibilityM)}
-            </span>
+        {/* tower: traffic counts are on the desk, visibility and cloud on the view's weather button */}
+        {!session.tower && (
+          <div>
+            <span class="dim">Traffic </span>
+            {session.sim.aircraft.length}
           </div>
         )}
-        {session.tower && session.ceilingFt !== null && (
-          <div title="Cloud base">
-            <span class="dim">Cloud </span>
-            <span style={session.ceilingFt < 1000 ? { color: 'var(--amber)' } : undefined}>
-              {cloudText(session.ceilingFt)}
-            </span>
-          </div>
-        )}
-        <div>
-          <span class="dim">Traffic </span>
-          {session.sim.aircraft.length}
-        </div>
         <div>
           <span class="dim">Landed </span>
           {session.stats.landed}
@@ -529,11 +516,24 @@ export function PttBar({
     );
   }, [text, live]);
 
+  // sent transmissions, newest last: Up / Down recall them (the unsent draft comes back past the newest)
+  const history = useRef<{ list: string[]; i: number; draft: string }>({ list: [], i: -1, draft: '' });
   const submit = (e: Event) => {
     e.preventDefault();
     if (!draft.trim()) return;
     session.transmit(draft, 'typed');
+    const h = history.current;
+    if (h.list.at(-1) !== draft) h.list = [...h.list, draft].slice(-50);
+    h.i = -1;
     setDraft('');
+  };
+  const recall = (step: 1 | -1) => {
+    const h = history.current;
+    const i = Math.max(-1, Math.min(h.list.length - 1, h.i + step));
+    if (i === h.i) return;
+    if (h.i === -1) h.draft = draft;
+    h.i = i;
+    setDraft(i === -1 ? h.draft : h.list[h.list.length - 1 - i]!);
   };
   const micClass = `mic ${voice.status === 'recording' ? 'live' : voice.status === 'ready' || voice.status === 'transcribing' ? 'ready' : ''}`;
   return (
@@ -619,7 +619,13 @@ export function PttBar({
               type="text"
               value={draft}
               onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => e.key === 'Escape' && (e.target as HTMLInputElement).blur()}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') (e.target as HTMLInputElement).blur();
+                else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  recall(e.key === 'ArrowUp' ? 1 : -1);
+                }
+              }}
               placeholder={`${session.selected?.callsign ?? 'KLM1426'}, ${
                 !session.tower
                   ? 'turn left heading 270'
@@ -627,7 +633,7 @@ export function PttBar({
                     ? `runway ${EHAM.config.departure}, line up and wait`
                     : `runway ${EHAM.config.landing}, cleared to land`
               }`}
-              aria-label="Type a transmission and press Enter to send"
+              aria-label="Type a transmission and press Enter to send. Up and Down recall earlier ones."
               autocomplete="off"
               spellcheck={false}
             />

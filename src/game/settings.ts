@@ -23,6 +23,8 @@ export interface Settings {
   graphics: GraphicsSetting;
   /** Radar-room ambience on the menu (off until the player turns it on). */
   menuSound: boolean;
+  /** Tower: selecting an aircraft switches to the cab for its runway. */
+  autoCab: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pttKey: 'Space',
   graphics: 'auto',
   menuSound: false,
+  autoCab: false,
 };
 
 /** localStorage wrapper: never throws (private mode, quota, disabled storage). */

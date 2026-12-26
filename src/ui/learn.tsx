@@ -1,7 +1,17 @@
 import type { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
-import { runwayById, transitionLevel, wakeMinimum, type Airport, type Command, type Wake } from '../core';
+import {
+  runwayById,
+  runwayFrame,
+  topLevel,
+  transitionLevel,
+  wakeMinimum,
+  type Airport,
+  type Command,
+  type Wake,
+} from '../core';
 import { AIRPORT, hasLessons, hasTower } from '../game/airport';
+import { interceptHeading } from '../game/advice';
 import { STUDENT } from '../game/scenarios';
 import { spell, spokenCallsign } from '../phraseology/callsign';
 import type { AcContext } from '../phraseology/parser';
@@ -13,6 +23,12 @@ import { useDialog } from './overlays';
 /** Speak a phrase in a pilot voice (no-op when voices are off). */
 export type Say = (p: Phrase) => void;
 
+/** The nearest compass name for a bearing (degrees), for any number. */
+export function compass(bearing: number): string {
+  const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  return dirs[((Math.round(bearing / 45) % 8) + 8) % 8]!;
+}
+
 const env = { airport: AIRPORT, qnh: AIRPORT.qnh };
 /** Example aircraft for command phrases: level at FL070, heading east, 250 kt, no QNH given yet. */
 const AC = { callsign: STUDENT, alt: 7000, hdg: 90, ias: 250, qnhGiven: false };
@@ -21,6 +37,23 @@ const TWR = AIRPORT.frequencies.tower;
 const RADAR = AIRPORT.frequencies.radar;
 const TA = AIRPORT.transitionAltitudeFt;
 const TL = transitionLevel(AIRPORT, AIRPORT.qnh);
+const RW = runwayById(AIRPORT, AIRPORT.config.landing);
+const FINAL_SIDE = compass(RW.heading + 180);
+const RIGHT_SIDE = compass(RW.heading + 90);
+const LEFT_SIDE = compass(RW.heading - 90);
+const TOP = topLevel(AIRPORT);
+const iafs = AIRPORT.stars.map((s) => s.iaf);
+const uniq = (xs: string[]) => xs.filter((x, i) => xs.indexOf(x) === i);
+const rightIaFs = uniq(iafs.filter((name) => runwayFrame(AIRPORT.fixes[name]!, RW).xte >= 0));
+const leftIaFs = uniq(iafs.filter((name) => runwayFrame(AIRPORT.fixes[name]!, RW).xte < 0));
+const iafText = (() => {
+  const side = (names: string[], s: string) => `Arrivals from ${names.join(' and ')} join the ${s} side`;
+  if (rightIaFs.length > 0 && leftIaFs.length > 0) {
+    return `${side(rightIaFs, RIGHT_SIDE)}, those from ${leftIaFs.join(' and ')} the ${LEFT_SIDE} side.`;
+  }
+  if (rightIaFs.length > 0) return `${side(rightIaFs, RIGHT_SIDE)}.`;
+  return `${side(leftIaFs, LEFT_SIDE)}.`;
+})();
 
 function Listen({ p, say }: { p: Phrase; say: Say }) {
   return (
@@ -305,12 +338,12 @@ const COMMANDS: CommandDoc[] = [
   },
   {
     title: 'Go direct to a fix',
-    cmds: [{ type: 'direct', fix: 'ARTIP' }],
+    cmds: [{ type: 'direct', fix: AIRPORT.stars[0]!.iaf }],
     note: 'Say the fix name as it is written on the scope.',
   },
   {
     title: 'Hold',
-    cmds: [{ type: 'hold', fix: 'ARTIP' }],
+    cmds: [{ type: 'hold', fix: AIRPORT.stars[0]!.iaf }],
     note: 'The pilot flies the published racetrack pattern over the fix until you give a new instruction.',
   },
   {
@@ -334,7 +367,7 @@ const COMMANDS: CommandDoc[] = [
   {
     title: 'Go around',
     cmds: [{ type: 'goAround' }],
-    note: 'Breaks off the approach; the pilot climbs straight ahead to 2000 ft.',
+    note: `Breaks off the approach; the pilot climbs straight ahead to ${AIRPORT.missedApproachAltFt} ft.`,
   },
   {
     title: 'Correct a wrong readback',
@@ -533,11 +566,23 @@ function Levels({ say }: { say: Say }) {
       />
       <Ex
         label="Departure"
-        p={controllerPhrase('TRA6015', [{ type: 'altitude', altitude: 10000, fl: true }], env, {
-          ...AC,
-          callsign: 'TRA6015',
-          alt: 2500,
-        })}
+        p={controllerPhrase(
+          'TRA6015',
+          [
+            {
+              type: 'altitude',
+              altitude: TOP.altitude,
+              fl: TOP.fl,
+              ...(TOP.fl ? {} : { qnh: AIRPORT.qnh }),
+            },
+          ],
+          env,
+          {
+            ...AC,
+            callsign: 'TRA6015',
+            alt: 2500,
+          },
+        )}
         say={say}
       />
     </>
@@ -571,7 +616,7 @@ function Approach() {
         <dd>
           The instrument landing system guides aircraft to the runway with two radio beams: the{' '}
           <b>localizer</b> (left and right, along the extended centreline) and the <b>glideslope</b> (up and
-          down, a 3° descent, about 300 ft per mile). On the scope, the dashed line north of runway{' '}
+          down, a 3° descent, about 300 ft per mile). On the scope, the dashed line {FINAL_SIDE} of runway{' '}
           {AIRPORT.config.landing} is the localizer, with ticks every 5 miles.
         </dd>
         <dt>Intercepting the localizer</dt>
@@ -636,7 +681,7 @@ function Approach() {
         <dt>Go-around</dt>
         <dd>
           If the approach isn't stable (too high, too fast, not established), the aircraft climbs away on
-          runway heading to 2000 ft and comes back on your frequency for another try.
+          runway heading to {AIRPORT.missedApproachAltFt} ft and comes back on your frequency for another try.
         </dd>
       </dl>
     </>
@@ -645,7 +690,7 @@ function Approach() {
 
 // ------------------------------------------------------------------ 5b. procedure
 
-/** px per NM in the pattern diagram; the final runs up from the runway (north up). */
+/** px per NM in the pattern diagram; the final runs up from the runway (drawn with the final at the top). */
 const PX = 13;
 const RWY_Y = 262;
 const X0 = 180;
@@ -693,18 +738,8 @@ function Procedure({ say }: { say: Say }) {
   return (
     <>
       <p>
-        How an arrival gets from its first call to {TWR.name}, as this game teaches it (simplified: Schiphol
-        publishes transitions that do much the same). Arrivals from{' '}
-        {AIRPORT.stars
-          .filter((s) => AIRPORT.fixes[s.iaf]!.x < 0)
-          .map((s) => s.iaf)
-          .join(' and ')}{' '}
-        join the west side, those from{' '}
-        {AIRPORT.stars
-          .filter((s) => AIRPORT.fixes[s.iaf]!.x >= 0)
-          .map((s) => s.iaf)
-          .join(' and ')}{' '}
-        the east side.
+        How an arrival gets from its first call to {TWR.name}, as this game teaches it (simplified from the
+        real procedures). {iafText}
       </p>
       <svg
         class="pattern"
@@ -745,6 +780,11 @@ function Procedure({ say }: { say: Say }) {
           final (NM)
         </text>
       </svg>
+      {compass(RW.heading + 180) !== 'north' && (
+        <p class="dim">
+          Drawn with the final at the top: the left of the picture is {RIGHT_SIDE}, the right is {LEFT_SIDE}.
+        </p>
+      )}
       <ol class="steps">
         <li>
           <b>Answer the check-in.</b> Say “identified”, so the pilot knows you have it on radar.
@@ -758,9 +798,10 @@ function Procedure({ say }: { say: Say }) {
           ft, below the glideslope.
         </li>
         <li>
-          <b>Intercept.</b> About 3½ miles from the final, turn it to cross the final at 30° (heading 155 from
-          the west, 210 from the east) and clear the ILS approach in the same call. It joins by itself about 8
-          miles out.
+          <b>Intercept.</b> About 3½ miles from the final, turn it to cross the final at 30° (heading{' '}
+          {String(interceptHeading(RW.heading, 1)).padStart(3, '0')} from the {RIGHT_SIDE},{' '}
+          {String(interceptHeading(RW.heading, -1)).padStart(3, '0')} from the {LEFT_SIDE}) and clear the ILS
+          approach in the same call. It joins by itself about 8 miles out.
         </li>
         <li>
           <b>Hand off.</b> Once established, send it to {TWR.name} on {TWR.mhz}, before about 8 miles.
@@ -771,7 +812,7 @@ function Procedure({ say }: { say: Say }) {
           {
             title: 'The intercept call',
             cmds: [
-              { type: 'heading', heading: 155, turn: 'right' },
+              { type: 'heading', heading: interceptHeading(RW.heading, 1), turn: 'right' },
               { type: 'altitude', altitude: 2000, fl: false },
               { type: 'ils', runway: AIRPORT.config.landing },
             ],
@@ -783,8 +824,10 @@ function Procedure({ say }: { say: Say }) {
       />
       <p class="dim">
         Several arrivals at once: make the second one's path longer (fly the downwind further before the base
-        turn) or slow it down, so there are at least 3 miles between them on final. Lessons 6–8 practise this,
-        and in Beginner free play the help card says the next step for the selected aircraft.
+        turn) or slow it down, so there are at least 3 miles between them on final.{' '}
+        {hasLessons(AIRPORT)
+          ? 'Lessons 6–8 practise this, and in Beginner free play the help card says the next step for the selected aircraft.'
+          : 'In Beginner free play the help card says the next step for the selected aircraft.'}
       </p>
     </>
   );
@@ -836,7 +879,7 @@ const TOWER_COMMANDS: CommandDoc[] = [
   },
   {
     title: 'Traffic information',
-    cmds: [{ type: 'trafficInfo', desc: 'A321 on short final runway 18R' }],
+    cmds: [{ type: 'trafficInfo', desc: `A321 on short final runway ${LAND}` }],
     note: 'Tells a pilot about other traffic; nothing changes. The pilot reports it in sight.',
   },
   {

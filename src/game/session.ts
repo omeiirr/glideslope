@@ -7,6 +7,7 @@ import {
   isOnGround,
   norm360,
   runwayFrame,
+  topLevel,
   transitionLevel,
   type Aircraft,
   type Command,
@@ -359,7 +360,8 @@ export class Session {
       if (ac.comms !== 'app' || !this.contacted.has(ac.callsign) || this.requests.has(ac.callsign)) return [];
       if (ac.kind === 'departure' && !isOnGround(ac)) {
         if (ac.nav.mode === 'heading') return [{ ac, kind: 'direct', fix: ac.route }];
-        if (ac.tgtAlt < 10000 && ac.alt >= ac.tgtAlt - 300) return [{ ac, kind: 'higher' }];
+        if (ac.tgtAlt < topLevel(AIRPORT).altitude && ac.alt >= ac.tgtAlt - 300)
+          return [{ ac, kind: 'higher' }];
       }
       return [];
     });
@@ -440,9 +442,12 @@ export class Session {
         if (ac.kind === 'arrival' && ac.locEstablished && runwayFrame(ac.pos, sim.env.landing).along < 8) {
           sim.command(ac.callsign, [{ type: 'handoff', to: 'tower' }]);
           this.system(`${ac.callsign} handed to Tower automatically (Beginner).`, 'good');
-        } else if (ac.kind === 'departure' && ac.alt >= 5500) {
+        } else if (ac.kind === 'departure' && ac.alt >= AIRPORT.departures.initialClimbFt - 500) {
           sim.command(ac.callsign, [{ type: 'handoff', to: 'radar' }]);
-          this.system(`${ac.callsign} handed to Amsterdam Radar automatically (Beginner).`, 'good');
+          this.system(
+            `${ac.callsign} handed to ${AIRPORT.frequencies.radar.name} automatically (Beginner).`,
+            'good',
+          );
         }
       } else if (
         // Pro: a pilot kept high close in asks for descent, once.

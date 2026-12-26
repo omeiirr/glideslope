@@ -1,6 +1,6 @@
 import { runwayById, transitionLevel, type Airport, type Command, type Condition } from '../core';
 import { matchCallsign } from './callsign';
-import { PHONETIC, similarity, tokens, words, type Tok } from './normalize';
+import { PHONETIC, placeNames, similarity, tokens, words, type Tok } from './normalize';
 import { canonical } from './phrases';
 
 export type Severity = 'info' | 'warn' | 'error';
@@ -874,7 +874,7 @@ const NEGATIVE = new Set(['negative', 'correction', 'incorrect', 'wrong', 'unabl
 // ---------------------------------------------------------------- entry point
 
 export function parse(text: string, ctx: ParseContext): ParseResult {
-  const ws = words(text);
+  const ws = words(text, placeNames(ctx.airport.frequencies));
   const m = matchCallsign(
     ws,
     ctx.aircraft.map((a) => a.callsign),

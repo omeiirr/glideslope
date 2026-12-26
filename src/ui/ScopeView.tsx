@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { AIRPORT } from '../game/airport';
+import { AIRPORT, stationPlace } from '../game/airport';
 import type { Session } from '../game/session';
 import { fitRange, hitTest, type HitMap, type Scene, type View } from '../render/common';
 import { drawModern } from '../render/modern/scope';
@@ -135,7 +135,7 @@ export function ScopeView({ session, realistic, dcb, range, recenter, onCycleRan
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={`Radar scope with ${count} aircraft around Schiphol. Use the flight strips to select aircraft with the keyboard.`}
+        aria-label={`Radar scope with ${count} aircraft around ${stationPlace(AIRPORT)}. Use the flight strips to select aircraft with the keyboard.`}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}

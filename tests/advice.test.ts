@@ -4,7 +4,7 @@ import { approachAdvice } from '../src/game/advice';
 import { arrival, quietSim } from './helpers';
 
 const rwy = runwayById(EHAM, '18R');
-const opts = { contacted: true, qnh: 1013, transitionAltFt: EHAM.transitionAltitudeFt };
+const opts = { contacted: true, qnh: 1013, airport: EHAM };
 
 /** Follow the advice like an obedient player (first suggestion, every 10 s) until the aircraft lands. */
 function fly(start: Parameters<typeof arrival>[1], strictIls: boolean) {
@@ -56,5 +56,26 @@ describe('Beginner next-step advice flies a full approach', () => {
       altitude: 10000,
       fl: true,
     });
+  });
+
+  test('uses the airport top level and radar name for departures', () => {
+    const ap = {
+      ...EHAM,
+      airspace: { ...EHAM.airspace, ceilingFt: 9000 },
+      transitionAltitudeFt: 10000,
+      frequencies: { ...EHAM.frequencies, radar: { name: 'London Control', mhz: '120.525' } },
+    };
+    const sim = quietSim();
+    const dep = sim.spawn({ kind: 'departure', callsign: 'TRA6015', type: 'B738', route: 'LEKKO' });
+    const first = approachAdvice(dep, rwy, { ...opts, airport: ap });
+    expect(first.say[0]![0]).toEqual({
+      type: 'altitude',
+      altitude: 9000,
+      fl: false,
+      qnh: opts.qnh,
+    });
+    const next = approachAdvice({ ...dep, tgtAlt: 9000 }, rwy, { ...opts, airport: ap });
+    expect(next.why).toContain('London Control');
+    expect(next.why).toContain('9000 ft');
   });
 });

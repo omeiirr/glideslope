@@ -150,7 +150,6 @@ const PHRASE_FIX: [RegExp, string][] = [
   [/\bgo round\b/g, 'go around'],
   [/\bgoing around\b/g, 'go around'],
   [/\bsay it again\b/g, 'say again'],
-  [/\bschiphol (approach|arrival)\b/g, ' '],
   [/\bthank you\b/g, ' '],
   [/\bgood (morning|afternoon|evening|day|night)\b/g, ' '],
   [/\bhold short\b/g, 'holdshort'],
@@ -170,8 +169,6 @@ const FILLER = new Set([
   'ok',
   'hello',
   'hi',
-  'schiphol',
-  'amsterdam',
   'goedemorgen',
   'goedemiddag',
   'goedenavond',
@@ -180,7 +177,7 @@ const FILLER = new Set([
 ]);
 
 /** Lower-case words, letters and digit groups split apart; filler removed; common mishearings fixed. */
-export function words(text: string): string[] {
+export function words(text: string, places: readonly string[] = []): string[] {
   let s = text
     .toLowerCase()
     .replace(/['’`]/g, '')
@@ -188,6 +185,13 @@ export function words(text: string): string[] {
     .replace(/(\d)\.(\d)/g, '$1 decimal $2')
     .replace(/[^a-z0-9]+/g, ' ');
   for (const [re, to] of PHRASE_FIX) s = s.replace(re, to);
+  const placeWords = new Set<string>();
+  for (const raw of places) {
+    const place = raw.toLowerCase().replace(/[^a-z]/g, '');
+    if (!place) continue;
+    placeWords.add(place);
+    s = s.replace(new RegExp(`\\b${place} (approach|arrival|director)\\b`, 'g'), ' ');
+  }
   // Whisper copies "18R" from the prompt: "heading two seven zero" → "27L", "flight level seven zero" → "7L",
   // "7R0" or "70R". The letter is a lost "zero", unless that gives an impossible heading or level (above FL110).
   s = s.replace(
@@ -200,7 +204,22 @@ export function words(text: string): string[] {
   const out: string[] = [];
   for (const raw of s.match(/[a-z]+|\d+/g) ?? []) {
     const w = WORD_FIX[raw] ?? raw;
-    if (!FILLER.has(w)) out.push(w);
+    if (!FILLER.has(w) && !placeWords.has(w)) out.push(w);
+  }
+  return out;
+}
+
+/** Unique lower-case first words of frequency names with two or more words. */
+export function placeNames(frequencies: Record<string, { name: string }>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const f of Object.values(frequencies)) {
+    const parts = f.name.toLowerCase().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) continue;
+    const first = parts[0]!.replace(/[^a-z]/g, '');
+    if (!first || seen.has(first)) continue;
+    seen.add(first);
+    out.push(first);
   }
   return out;
 }

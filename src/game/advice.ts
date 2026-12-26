@@ -3,7 +3,16 @@
  * The standard pattern for the landing runway: downwind (parallel to the final, the other way), base about
  * 12 NM out, then a 30° intercept with the ILS clearance, below the glideslope (see Learn → Approach procedure).
  */
-import { glideslopeAlt, norm360, runwayFrame, type Aircraft, type Command, type Runway } from '../core';
+import {
+  glideslopeAlt,
+  norm360,
+  runwayFrame,
+  topLevel,
+  type Aircraft,
+  type Airport,
+  type Command,
+  type Runway,
+} from '../core';
 
 export interface Advice {
   /** What to do next and why, in a sentence or two. */
@@ -36,7 +45,7 @@ export const interceptHeading = (course: number, side: number) => {
 export function approachAdvice(
   ac: Readonly<Aircraft>,
   rwy: Runway,
-  opts: { contacted: boolean; qnh: number; transitionAltFt: number },
+  opts: { contacted: boolean; qnh: number; airport: Airport },
 ): Advice {
   if (!opts.contacted)
     return {
@@ -44,13 +53,19 @@ export function approachAdvice(
       say: [[{ type: 'identify' }]],
     };
   if (ac.kind === 'departure') {
-    if (ac.tgtAlt < 10000)
+    const top = topLevel(opts.airport);
+    if (ac.tgtAlt < top.altitude) {
+      const cmd: Command = top.fl
+        ? { type: 'altitude', altitude: top.altitude, fl: true }
+        : { type: 'altitude', altitude: top.altitude, fl: false, qnh: opts.qnh };
       return {
         why: 'A departure climbs out above the arrivals, which are low near the airport. Clear it to the top of your airspace.',
-        say: [[{ type: 'altitude', altitude: 10000, fl: true }]],
+        say: [[cmd]],
       };
+    }
+    const topText = top.fl ? `FL${String(top.altitude / 100).padStart(3, '0')}` : `${top.altitude} ft`;
     return {
-      why: 'Climbing to FL100 and clear of the arrivals: hand it to Amsterdam Radar before it leaves your airspace.',
+      why: `Climbing to ${topText} and clear of the arrivals: hand it to ${opts.airport.frequencies.radar.name} before it leaves your airspace.`,
       say: [[{ type: 'handoff', to: 'radar' }]],
     };
   }
@@ -114,6 +129,6 @@ export function approachAdvice(
   const heading = Math.abs(xte) < 3 ? hdg10(rwy.heading + 180 - side * 30) : downwind;
   return {
     why: `Too close in to join the final. Fly a downwind leg: parallel to the final, the opposite way, ${Math.abs(xte) < 3 ? 'angled out to one side first, ' : ''}and descend to 3000 ft.`,
-    say: [[{ type: 'heading', heading }, ...descend(opts.transitionAltFt)]],
+    say: [[{ type: 'heading', heading }, ...descend(3000)]],
   };
 }

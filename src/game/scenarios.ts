@@ -1,4 +1,4 @@
-import { headingVec, runwayById, type Airport, type SpawnSpec, type TrafficConfig } from '../core';
+import { EHAM, headingVec, runwayById, type Airport, type SpawnSpec, type TrafficConfig } from '../core';
 import { AIRPORT, hasLessons, hasTower } from './airport';
 
 /** Pure-data scenario description (JSON-compatible). */
@@ -353,8 +353,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'tower-free',
     view: 'tower',
     name: 'Tower · Free play',
-    blurb:
-      'You are Schiphol Tower: land arrivals on 18R and send them off the runway, line up and launch departures from 24. No penalties, warnings on.',
+    blurb: `You are ${AIRPORT.frequencies.tower.name}: land arrivals on ${AIRPORT.config.landing} and send them off the runway, line up and launch departures from ${AIRPORT.config.departure}. No penalties, warnings on.`,
     mode: 'beginner',
     seed: 0,
     durationMin: 0,
@@ -489,7 +488,19 @@ export const scenarioById = (id: string): Scenario => SCENARIOS.find((s) => s.id
  * The scenarios that make sense at `ap`: lessons and drills are Schiphol's, and the tower needs a cab and runways
  * to work from. Order is unchanged, so the tutorial's sequence holds at EHAM (where everything plays).
  */
-export const scenariosFor = (ap: Airport): Scenario[] =>
-  SCENARIOS.filter(
+export const scenariosFor = (ap: Airport): Scenario[] => {
+  const list = SCENARIOS.filter(
     (s) => !((s.lesson || s.drill) && !hasLessons(ap)) && !(s.view === 'tower' && !hasTower(ap)),
   );
+  const ehamHdg = runwayById(EHAM, EHAM.config.landing).heading;
+  const apHdg = runwayById(ap, ap.config.landing).heading;
+  const diff = apHdg - ehamHdg;
+  if (diff === 0) return list;
+  return list.map((s) => {
+    if (!s.wind) return s;
+    let dir = Math.round((s.wind.dir + diff) / 10) * 10;
+    dir = ((dir % 360) + 360) % 360;
+    if (dir === 0) dir = 360;
+    return { ...s, wind: { ...s.wind, dir } };
+  });
+};

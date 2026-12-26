@@ -143,7 +143,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   ctx.lineWidth = 1.2;
 
   // fixes
-  const major = new Set([...ap.stars.map((s) => s.iaf), ...ap.departures.exits, 'SPL']);
+  const major = new Set([...ap.stars.map((s) => s.iaf), ...ap.departures.exits, ...(ap.majorFixes ?? [])]);
   ctx.font = `10px ${MONO}`;
   for (const [name, pos] of Object.entries(ap.fixes)) {
     const isMajor = major.has(name);

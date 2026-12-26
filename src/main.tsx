@@ -2,8 +2,10 @@ import { render } from 'preact';
 import '@fontsource-variable/atkinson-hyperlegible-next';
 import '@fontsource-variable/atkinson-hyperlegible-mono';
 import './ui/styles.css';
+import { AIRPORT } from './game/airport';
 import { App } from './ui/App';
 
+document.title = `Glideslope — ${AIRPORT.frequencies.approach.name}`;
 render(<App />, document.getElementById('app')!);
 
 // Cross-origin isolation for multi-threaded speech recognition (public/coi.js). The first visit reloads once

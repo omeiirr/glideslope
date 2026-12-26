@@ -1,7 +1,7 @@
 import { approachAdvice } from '../game/advice';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DEG, isOnGround, runwayById, typeName, AIRPORTS, type Aircraft, type Command } from '../core';
-import { AIRPORT, bestKey, hasTower, saveAirport } from '../game/airport';
+import { AIRPORT, bestKey, hasTower, saveAirport, stationPlace } from '../game/airport';
 import { scenariosFor, type Scenario } from '../game/scenarios';
 import { phraseologyPct, weightsFor } from '../game/scoring';
 import type { ReplayFrame, Session } from '../game/session';
@@ -63,7 +63,13 @@ const TABS = [
     hint: 'Start here: guide arrivals onto the ILS, one short lesson at a time.',
   },
   { id: 'tower', label: 'Tower', hint: 'Clear aircraft to land and take off, from the tower cab.' },
-  { id: 'free', label: 'Free play', hint: 'No penalties: play radar or tower for as long as you like.' },
+  {
+    id: 'free',
+    label: 'Free play',
+    hint: hasTower(AIRPORT)
+      ? 'No penalties: play radar or tower for as long as you like.'
+      : 'No penalties: play for as long as you like.',
+  },
   { id: 'pro', label: 'Professional', hint: 'Real separation rules and penalties, scored.' },
 ] as const;
 
@@ -164,7 +170,10 @@ export function Menu({
             <h1 id="menu-title" class="menu-title">
               Glideslope
             </h1>
-            <div class="menu-sub">Schiphol Approach{hasTower(AIRPORT) ? ' & Tower' : ''}</div>
+            <div class="menu-sub">
+              {AIRPORT.frequencies.approach.name}
+              {hasTower(AIRPORT) ? ' & Tower' : ''}
+            </div>
           </div>
           <button
             type="button"
@@ -176,10 +185,11 @@ export function Menu({
             <span aria-hidden="true">{sound ? '🔊' : '🔈'}</span> Sound {sound ? 'on' : 'off'}
           </button>
         </div>
-        <p class="menu-tagline">Bring them in to Schiphol, by voice.</p>
+        <p class="menu-tagline">Bring them in to {stationPlace(AIRPORT)}, by voice.</p>
         <p class="menu-about">
-          Guide aircraft through your airspace on the radar, or watch them land and take off from the tower.
-          Talk to pilots by voice (hold Space) or type. Everything stays in your browser.
+          Guide aircraft through your airspace on the radar
+          {hasTower(AIRPORT) ? ', or watch them land and take off from the tower' : ''}. Talk to pilots by
+          voice (hold Space) or type. Everything stays in your browser.
         </p>
         <p class="menu-start">
           <button type="button" class="btn primary" onClick={() => onStart(start)}>
@@ -983,7 +993,7 @@ export function HelpCard({ session, onInsert }: { session: Session; onInsert: (t
     const next = approachAdvice(ac, session.sim.env.landing, {
       contacted: session.wasContacted(ac.callsign),
       qnh: session.sim.qnh,
-      transitionAltFt: AIRPORT.transitionAltitudeFt,
+      airport: AIRPORT,
     });
     why = next.why;
     tips = next.say.map((cmds) => canonicalTransmission(ac.callsign, cmds, ctx));

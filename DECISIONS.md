@@ -199,3 +199,6 @@ Every non-trivial choice, newest milestone last. Format: **decision** — reason
 - **The choice is read in `src/game/airport.ts`, not in the core**, which may not touch `localStorage`. An unknown or damaged value falls back to EHAM.
 - **What an airport can offer comes from its data:** no tower scenarios or Learn tower section without a cab, runway exits and a departure entry point. Lessons, the readback drill and the phrase drill are EHAM only, because they are written around its fixes and geometry.
 - **Best scores are kept per airport**: under the plain scenario id for EHAM, so existing scores survive, and as `ICAO:scenario` elsewhere.
+- **Scenario winds turn with the landing runway.** They were chosen for 18R (light headwind, strong crosswind…), so at another airport the direction is rotated by the difference in runway heading, to the nearest 10°, and each scenario keeps its character.
+- **Pattern altitudes (3000 ft downwind, 2000 ft base) stay fixed** in the advice and Learn: they follow from the 3° glideslope and the distances. The help card used the transition altitude for the downwind level, which was only right at Schiphol.
+- **The top of the player's airspace is `airspace.ceilingFt`**, said as a flight level when it is above the transition altitude.

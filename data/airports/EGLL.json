@@ -1,0 +1,477 @@
+{
+ "icao": "EGLL",
+ "name": "London Heathrow",
+ "lat": 51.47123,
+ "lon": -0.46144,
+ "elevationFt": 83,
+ "transitionAltitudeFt": 6000,
+ "transitionLevels": [
+  {
+   "minQnh": 0,
+   "fl": 90
+  },
+  {
+   "minQnh": 959,
+   "fl": 85
+  },
+  {
+   "minQnh": 977,
+   "fl": 80
+  },
+  {
+   "minQnh": 995,
+   "fl": 75
+  },
+  {
+   "minQnh": 1013,
+   "fl": 70
+  },
+  {
+   "minQnh": 1032,
+   "fl": 65
+  }
+ ],
+ "qnh": 1013,
+ "wind": {
+  "dir": 250,
+  "speed": 10
+ },
+ "atis": "B",
+ "frequencies": {
+  "approach": {
+   "name": "Heathrow Director",
+   "mhz": "119.730"
+  },
+  "tower": {
+   "name": "Heathrow Tower",
+   "mhz": "118.505"
+  },
+  "radar": {
+   "name": "London Control",
+   "mhz": "135.800"
+  },
+  "ground": {
+   "name": "Heathrow Ground",
+   "mhz": "121.905"
+  },
+  "departure": {
+   "name": "London Control",
+   "mhz": "135.800"
+  }
+ },
+ "airspace": {
+  "floorFt": 0,
+  "ceilingFt": 10000,
+  "poly": [
+   [
+    52.05456,
+    -0.46144
+   ],
+   [
+    52.01938,
+    -0.14115
+   ],
+   [
+    51.91809,
+    0.14051
+   ],
+   [
+    51.7629,
+    0.34957
+   ],
+   [
+    51.57252,
+    0.4608
+   ],
+   [
+    51.36994,
+    0.4608
+   ],
+   [
+    51.17956,
+    0.34957
+   ],
+   [
+    51.02437,
+    0.14051
+   ],
+   [
+    50.92308,
+    -0.14115
+   ],
+   [
+    50.8879,
+    -0.46144
+   ],
+   [
+    50.92308,
+    -0.78173
+   ],
+   [
+    51.02437,
+    -1.06339
+   ],
+   [
+    51.2098,
+    -1.18838
+   ],
+   [
+    51.39618,
+    -1.14475
+   ],
+   [
+    51.57252,
+    -1.38368
+   ],
+   [
+    51.7629,
+    -1.27245
+   ],
+   [
+    51.91809,
+    -1.06339
+   ],
+   [
+    52.01938,
+    -0.78173
+   ]
+  ]
+ },
+ "config": {
+  "landing": "27L",
+  "departure": "27R"
+ },
+ "missedApproachAltFt": 2000,
+ "runways": [
+  {
+   "id": "09L",
+   "lat": 51.47747,
+   "lon": -0.48962,
+   "heading": 89.6,
+   "lengthFt": 12799,
+   "widthFt": 164,
+   "elevationFt": 79
+  },
+  {
+   "id": "27R",
+   "lat": 51.47768,
+   "lon": -0.43326,
+   "heading": 269.7,
+   "lengthFt": 12799,
+   "widthFt": 164,
+   "elevationFt": 78
+  },
+  {
+   "id": "09R",
+   "lat": 51.46478,
+   "lon": -0.48695,
+   "heading": 89.7,
+   "lengthFt": 12001,
+   "widthFt": 164,
+   "elevationFt": 75
+  },
+  {
+   "id": "27L",
+   "lat": 51.46495,
+   "lon": -0.43408,
+   "heading": 269.7,
+   "lengthFt": 12001,
+   "widthFt": 164,
+   "elevationFt": 77,
+   "ils": {
+    "glideslopeDeg": 3,
+    "rangeNm": 25,
+    "tchFt": 50
+   }
+  }
+ ],
+ "fixes": {
+  "BNN": [
+   51.72611,
+   -0.54972
+  ],
+  "LAM": [
+   51.64611,
+   0.15167
+  ],
+  "OCK": [
+   51.305,
+   -0.44722
+  ],
+  "BIG": [
+   51.33083,
+   0.03472
+  ],
+  "SOPIT": [
+   51.95833,
+   -1.10722
+  ],
+  "WCO": [
+   51.85306,
+   -0.9625
+  ],
+  "BRASO": [
+   51.68528,
+   0.68333
+  ],
+  "SABER": [
+   51.70389,
+   0.94944
+  ],
+  "HAZEL": [
+   51.00528,
+   -0.98444
+  ],
+  "NIGIT": [
+   51.31306,
+   -1.17083
+  ],
+  "TIGER": [
+   51.06722,
+   0.43944
+  ],
+  "DET": [
+   51.30389,
+   0.59722
+  ],
+  "BPK": [
+   51.74972,
+   -0.10667
+  ],
+  "CPT": [
+   51.49167,
+   -1.21972
+  ],
+  "GOGSI": [
+   51.29083,
+   -1.00056
+  ],
+  "WOBUN": [
+   52.01944,
+   -0.73333
+  ],
+  "EPM": [
+   51.31944,
+   -0.37194
+  ],
+  "CHT": [
+   51.62306,
+   -0.51861
+  ],
+  "LON": [
+   51.48722,
+   -0.46667
+  ]
+ },
+ "stars": [
+  {
+   "id": "BNN",
+   "iaf": "BNN",
+   "via": [
+    "SOPIT",
+    "WCO"
+   ]
+  },
+  {
+   "id": "LAM",
+   "iaf": "LAM",
+   "via": [
+    "BRASO",
+    "SABER"
+   ]
+  },
+  {
+   "id": "OCK",
+   "iaf": "OCK",
+   "via": [
+    "HAZEL",
+    "NIGIT"
+   ]
+  },
+  {
+   "id": "BIG",
+   "iaf": "BIG",
+   "via": [
+    "TIGER",
+    "DET"
+   ]
+  }
+ ],
+ "holds": {
+  "BNN": {
+   "inbound": 116
+  },
+  "LAM": {
+   "inbound": 263
+  },
+  "OCK": {
+   "inbound": 328
+  },
+  "BIG": {
+   "inbound": 302
+  }
+ },
+ "departures": {
+  "initialClimbFt": 6000,
+  "exits": [
+   "BPK",
+   "CPT",
+   "GOGSI",
+   "WOBUN"
+  ]
+ },
+ "majorFixes": [],
+ "towers": [],
+ "airlines": [
+  {
+   "icao": "BAW",
+   "telephony": "Speedbird",
+   "weight": 48,
+   "types": [
+    "A320",
+    "A320",
+    "A20N",
+    "A321",
+    "A321",
+    "B772",
+    "B77W",
+    "B789",
+    "A388"
+   ]
+  },
+  {
+   "icao": "VIR",
+   "telephony": "Virgin",
+   "weight": 5,
+   "types": [
+    "A333",
+    "B789"
+   ]
+  },
+  {
+   "icao": "DLH",
+   "telephony": "Lufthansa",
+   "weight": 5,
+   "types": [
+    "A320",
+    "A20N",
+    "A321"
+   ]
+  },
+  {
+   "icao": "AAL",
+   "telephony": "American",
+   "weight": 4,
+   "types": [
+    "B772",
+    "B77W",
+    "B789"
+   ]
+  },
+  {
+   "icao": "UAL",
+   "telephony": "United",
+   "weight": 4,
+   "types": [
+    "B772",
+    "B789"
+   ]
+  },
+  {
+   "icao": "EIN",
+   "telephony": "Shamrock",
+   "weight": 4,
+   "types": [
+    "A320",
+    "A20N"
+   ]
+  },
+  {
+   "icao": "KLM",
+   "telephony": "KLM",
+   "weight": 4,
+   "types": [
+    "B738",
+    "E190"
+   ]
+  },
+  {
+   "icao": "SAS",
+   "telephony": "Scandinavian",
+   "weight": 3,
+   "types": [
+    "A20N"
+   ]
+  },
+  {
+   "icao": "SWR",
+   "telephony": "Swiss",
+   "weight": 3,
+   "types": [
+    "A320",
+    "A20N",
+    "A321"
+   ]
+  },
+  {
+   "icao": "AFR",
+   "telephony": "Air France",
+   "weight": 2,
+   "types": [
+    "A320"
+   ]
+  },
+  {
+   "icao": "IBE",
+   "telephony": "Iberia",
+   "weight": 2,
+   "types": [
+    "A320",
+    "A20N"
+   ]
+  },
+  {
+   "icao": "DAL",
+   "telephony": "Delta",
+   "weight": 2,
+   "types": [
+    "A333"
+   ]
+  },
+  {
+   "icao": "ACA",
+   "telephony": "Air Canada",
+   "weight": 2,
+   "types": [
+    "B77W",
+    "B789"
+   ]
+  },
+  {
+   "icao": "UAE",
+   "telephony": "Emirates",
+   "weight": 2,
+   "types": [
+    "A388"
+   ]
+  },
+  {
+   "icao": "QTR",
+   "telephony": "Qatari",
+   "weight": 2,
+   "types": [
+    "A388",
+    "B77W"
+   ]
+  },
+  {
+   "icao": "SIA",
+   "telephony": "Singapore",
+   "weight": 1,
+   "types": [
+    "A388",
+    "B77W"
+   ]
+  }
+ ]
+}

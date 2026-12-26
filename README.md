@@ -1,6 +1,6 @@
 # Glideslope
 
-A free, open-source (GPL-3.0) air traffic control simulator that runs in your browser. You are **Schiphol Approach**, vectoring arrivals onto the ILS for runway 18R on a radar scope, or **Schiphol Tower**, clearing aircraft to land and take off from a 3D tower view. You talk to pilots with **push-to-talk** or by typing. Pilots answer over the radio, and the game tells you when your phraseology isn't standard ICAO.
+A free, open-source (GPL-3.0) air traffic control simulator that runs in your browser. You are **Schiphol Approach**, vectoring arrivals onto the ILS for runway 18R on a radar scope, or **Schiphol Tower**, clearing aircraft to land and take off from a 3D tower view. You can also pick **London Heathrow** in the menu and work its arrivals onto runway 27L (radar only). You talk to pilots with **push-to-talk** or by typing. Pilots answer over the radio, and the game tells you when your phraseology isn't standard ICAO.
 
 **Play:** https://omeiirr.github.io/glideslope/
 

@@ -6,6 +6,7 @@
 | Atkinson Hyperlegible Mono (variable) | Monospace font | SIL OFL 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next-mono via `@fontsource-variable/atkinson-hyperlegible-mono` |
 | Preact | UI library | MIT | https://preactjs.com |
 | openScope EHAM airport data | Runway thresholds, fixes, TMA polygon in `data/airports/EHAM.json` | MIT | https://github.com/openscope/openscope |
+| openScope EGLL airport data | Runway thresholds, fixes and the London TMA boundary in `data/airports/EGLL.json`, built by `scripts/build-egll.py` | MIT | https://github.com/openscope/openscope |
 | OurAirports | Runway length and width | Public domain | https://ourairports.com/data/ |
 | ONNX Runtime Web | Runs the TTS and ASR models (self-hosted WASM) | MIT | https://github.com/microsoft/onnxruntime |
 | Transformers.js | Whisper pipeline | Apache-2.0 | https://github.com/huggingface/transformers.js |

@@ -75,7 +75,7 @@ Rules:
 
 ## 5. Airport: EHAM (simplified)
 
-> **More airports (2026-12-26, owner's decision; lifts the v1 "one airport only" rule).** EHAM stays the default and the only one with the 3D tower, the lessons and the drills; others are **radar only**. Heathrow is planned first. Airports are listed in `AIRPORTS` (`src/core/index.ts`); the app reads the chosen one as `AIRPORT` from `src/game/airport.ts`, never `EHAM` directly. Changing it reloads the page.
+> **More airports (2026-12-26, owner's decision; lifts the v1 "one airport only" rule).** EHAM stays the default and the only one with the 3D tower, the lessons and the drills; others are **radar only**. The second is **EGLL Heathrow** (2026-12-26): landing 27L, departing 27R. Airports are listed in `AIRPORTS` (`src/core/index.ts`); the app reads the chosen one as `AIRPORT` from `src/game/airport.ts`, never `EHAM` directly. Changing it reloads the page.
 
 - Build `data/airports/EHAM.json`. Sources:
   - openScope's EHAM airport file, **only if its license allows reuse** (check the repo LICENSE and credit it in `THIRD_PARTY.md`).

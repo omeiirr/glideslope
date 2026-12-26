@@ -32,6 +32,9 @@ export function compass(bearing: number): string {
 const env = { airport: AIRPORT, qnh: AIRPORT.qnh };
 /** Example aircraft for command phrases: level at FL070, heading east, 250 kt, no QNH given yet. */
 const AC = { callsign: STUDENT, alt: 7000, hdg: 90, ias: 250, qnhGiven: false };
+const DEP_EXAMPLE = AIRPORT.airlines.some((a) => a.icao === 'TRA')
+  ? 'TRA6015'
+  : `${AIRPORT.airlines[0]!.icao}6015`;
 const APP = AIRPORT.frequencies.approach;
 const TWR = AIRPORT.frequencies.tower;
 const RADAR = AIRPORT.frequencies.radar;
@@ -203,7 +206,9 @@ function Values({ say }: { say: Say }) {
     ],
     ['Frequency', p(TWR.mhz, spell(TWR.mhz)), 'Digits separately, “decimal” for the point.'],
   ];
-  const callsigns = ['KLM1426', 'BAW432', 'EZY45MP', 'DLH9LK', 'TRA6015'];
+  const callsigns = ['KLM1426', 'BAW432', 'EZY45MP', 'DLH9LK', 'TRA6015'].filter((cs) =>
+    AIRPORT.airlines.some((a) => a.icao === cs.slice(0, 3)),
+  );
   return (
     <>
       <p>
@@ -567,7 +572,7 @@ function Levels({ say }: { say: Say }) {
       <Ex
         label="Departure"
         p={controllerPhrase(
-          'TRA6015',
+          DEP_EXAMPLE,
           [
             {
               type: 'altitude',
@@ -579,7 +584,7 @@ function Levels({ say }: { say: Say }) {
           env,
           {
             ...AC,
-            callsign: 'TRA6015',
+            callsign: DEP_EXAMPLE,
             alt: 2500,
           },
         )}

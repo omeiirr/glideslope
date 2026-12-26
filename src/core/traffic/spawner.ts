@@ -92,6 +92,8 @@ export class Spawner {
   private firstDeparture: number;
   private planned: PlannedDeparture[] = [];
   private lastOnStar: Record<string, number> = {};
+  /** Minimum altitude (ft) for random arrivals; set from the transition level so they never appear below it. */
+  minArrivalFt = 0;
 
   constructor(
     private ap: Airport,
@@ -252,7 +254,7 @@ export class Spawner {
     const out = headingVec(bearing(iaf, via), 12);
     const pos = spec.pos ? { ...spec.pos } : { x: iaf.x + out.x, y: iaf.y + out.y };
     const hdg = spec.hdg ?? norm360(bearing(pos, iaf));
-    const alt = spec.alt ?? this.rng.int(7, 10) * 1000;
+    const alt = spec.alt ?? Math.max(this.rng.int(7, 10) * 1000, this.minArrivalFt);
     const ias = spec.ias ?? Math.min(250, perf.maxIas);
     // no draw at a chance of 0, so seeded traffic without priorities stays as it was
     const chance = this.config.priority ?? 0;

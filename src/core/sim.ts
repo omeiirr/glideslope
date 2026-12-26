@@ -9,7 +9,7 @@ import {
   type Aircraft,
   type Env,
 } from './aircraft/aircraft';
-import { reciprocalRunway, runwayById } from './airport/load';
+import { reciprocalRunway, runwayById, transitionLevel } from './airport/load';
 import type { Airport } from './airport/types';
 import { applyCommand, conditionMet, validateCommand } from './commands/apply';
 import type { Command, CommandResult } from './commands/commands';
@@ -119,6 +119,7 @@ export class Sim {
       traffic: () => this.list,
     };
     this.spawner = new Spawner(airport, this.rng, opts.traffic);
+    this.spawner.minArrivalFt = Math.ceil((transitionLevel(airport, this.qnh) * 100) / 1000) * 1000;
     this.tower = !!opts.tower;
     this.autoTower = opts.autoTower ?? !this.tower;
     if (this.tower && opts.traffic.arrivalsPerHour > 0) this.nextArrival = 30;
@@ -131,6 +132,7 @@ export class Sim {
   updateWeather(w: { qnh?: number; wind?: { dir: number; speed: number } }) {
     if (w.qnh !== undefined && w.qnh !== this.qnh) {
       this.qnh = w.qnh;
+      this.spawner.minArrivalFt = Math.ceil((transitionLevel(this.airport, this.qnh) * 100) / 1000) * 1000;
       for (const ac of this.list) ac.qnhGiven = false;
     }
     if (w.wind) this.env.wind = w.wind;

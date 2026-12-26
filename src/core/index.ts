@@ -7,7 +7,7 @@ export { Rng } from './rng';
 export * from './geo';
 export * from './commands/commands';
 export * from './airport/types';
-export { transitionLevel, runwayById, loadAirport, reciprocalRunway } from './airport/load';
+export { transitionLevel, runwayById, topLevel, loadAirport, reciprocalRunway } from './airport/load';
 export type { Aircraft, NavMode, Phase, Priority } from './aircraft/aircraft';
 export {
   priorityTag,

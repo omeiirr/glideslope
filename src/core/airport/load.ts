@@ -45,6 +45,11 @@ export function reciprocalRunway(ap: Pick<Airport, 'runways'>, rw: Runway): Runw
   return ap.runways.find((r) => r.id === `${String(n).padStart(2, '0')}${l}`);
 }
 
+/** The top of the player's airspace as a cleared level: a flight level when it is above the transition altitude. */
+export function topLevel(ap: Airport): { altitude: number; fl: boolean } {
+  return { altitude: ap.airspace.ceilingFt, fl: ap.airspace.ceilingFt > ap.transitionAltitudeFt };
+}
+
 /** Transition level (as a flight level number, e.g. 40) for a QNH. */
 export function transitionLevel(ap: Airport, qnh: number): number {
   let fl = ap.transitionLevels[0]!.fl;

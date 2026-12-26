@@ -30,3 +30,6 @@ export const hasLessons = (ap: Airport): boolean => ap.icao === 'EHAM';
 /** Scores are stored under the scenario id at EHAM, so scores already saved are kept; other airports get their own. */
 export const bestKey = (ap: Airport, scenarioId: string): string =>
   ap.icao === 'EHAM' ? scenarioId : `${ap.icao}:${scenarioId}`;
+
+/** The place in the station names: "Schiphol Approach" → "Schiphol". */
+export const stationPlace = (ap: Airport): string => ap.frequencies.approach.name.replace(/\s+\S+$/, '');

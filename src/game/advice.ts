@@ -27,7 +27,7 @@ const hdg10 = (h: number) => {
   return r === 0 ? 360 : r;
 };
 
-const interceptHeading = (course: number, side: number) => {
+export const interceptHeading = (course: number, side: number) => {
   const h = norm360(course - side * 30);
   const r = side > 0 ? Math.ceil(h / 5) * 5 : Math.floor(h / 5) * 5;
   return r === 0 ? 360 : r;

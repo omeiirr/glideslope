@@ -908,6 +908,9 @@
    "VALKO"
   ]
  },
+ "majorFixes": [
+  "SPL"
+ ],
  "towers": [
   {
    "id": "west",

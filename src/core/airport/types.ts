@@ -86,5 +86,7 @@ export interface Airport {
   stars: { id: string; iaf: string; via: string[] }[];
   holds: Record<string, { inbound: number }>;
   departures: { initialClimbFt: number; exits: string[] };
+  /** Fixes the Modern scope names at every zoom, besides the IAFs and departure exits. */
+  majorFixes?: string[];
   airlines: Airline[];
 }

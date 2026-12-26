@@ -154,6 +154,7 @@ out = {
     "holds": {"ARTIP": {"inbound": 253}, "RIVER": {"inbound": 46}, "SUGOL": {"inbound": 112}},
     # Departure exits usable from runway 24 without crossing the 18R final.
     "departures": {"initialClimbFt": 6000, "exits": ["LEKKO", "LOPIK", "ARNEM", "VALKO"]},
+    "majorFixes": ["SPL"],
     # Control tower cabs for tower mode. Positions and heights from OpenStreetMap (aeroway=tower):
     # West 60 m, Centre 101 m. Eye heights (54 m, 92 m) are assumed, a little below the roof.
     "towers": [

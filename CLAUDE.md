@@ -12,7 +12,6 @@ Inspiration: openScope (radar sim, unmaintained for about 4 years) plus the voic
 - Multiplayer, accounts, any server or backend
 - Mobile or touch layouts (desktop browsers only; the UI must not break on small screens, but it doesn't need to be good there)
 - Ground control, taxiing and pushback (tower mode covers the runways only, see §6).
-- More than one airport
 - En-route / area control
 
 ## 2. Fixed decisions (do not revisit)
@@ -21,7 +20,7 @@ Inspiration: openScope (radar sim, unmaintained for about 4 years) plus the voic
 |---|---|
 | Phraseology | **ICAO** (Doc 4444 PANS-ATM ch. 12, Doc 9432; UK CAP 413 and Dutch VACC/VATSIM training material as practical references). Altitudes in feet, QNH in hPa, speeds in knots, distances in NM. |
 | Role | Approach control only |
-| Airport | **EHAM Amsterdam Schiphol**, simplified (see §5) |
+| Airport | **EHAM Amsterdam Schiphol**, simplified, is the default; other airports are radar only (see §5) |
 | Push-to-talk | **Space bar** (hold to talk). Also a clickable/holdable mic button. |
 | Phraseology strictness | **Accept loose phrasing, but give feedback**: say what was understood and what the correct ICAO phrase would be. |
 | Game modes | **Beginner** (no separation rules or penalties, lots of help) and **Professional** (real separation, wake turbulence and procedure rules, penalties). See §8. |
@@ -75,6 +74,8 @@ Rules:
 - The core exposes a read-only snapshot. Renderers and UI never mutate it.
 
 ## 5. Airport: EHAM (simplified)
+
+> **More airports (2026-12-26, owner's decision; lifts the v1 "one airport only" rule).** EHAM stays the default and the only one with the 3D tower, the lessons and the drills; others are **radar only**. Heathrow is planned first. Airports are listed in `AIRPORTS` (`src/core/index.ts`); the app reads the chosen one as `AIRPORT` from `src/game/airport.ts`, never `EHAM` directly. Changing it reloads the page.
 
 - Build `data/airports/EHAM.json`. Sources:
   - openScope's EHAM airport file, **only if its license allows reuse** (check the repo LICENSE and credit it in `THIRD_PARTY.md`).

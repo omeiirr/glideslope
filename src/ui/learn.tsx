@@ -1,7 +1,7 @@
 import type { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
-import { runwayById, transitionLevel, wakeMinimum, type Command, type Wake } from '../core';
-import { AIRPORT } from '../game/airport';
+import { runwayById, transitionLevel, wakeMinimum, type Airport, type Command, type Wake } from '../core';
+import { AIRPORT, hasLessons, hasTower } from '../game/airport';
 import { STUDENT } from '../game/scenarios';
 import { spell, spokenCallsign } from '../phraseology/callsign';
 import type { AcContext } from '../phraseology/parser';
@@ -900,10 +900,15 @@ const SECTIONS: { id: string; title: string; Body: FunctionComponent<BodyProps> 
   { id: 'drill', title: 'Practise phrases', Body: PhraseDrill },
 ];
 
+export function learnSections(ap: Airport) {
+  return SECTIONS.filter((s) => (s.id !== 'tower' || hasTower(ap)) && (s.id !== 'drill' || hasLessons(ap)));
+}
+
 export function Learn({ onClose, say, voice }: { onClose: () => void; say: Say; voice?: VoiceInput }) {
   const ref = useDialog(onClose);
   const [tab, setTab] = useState('basics');
-  const sec = SECTIONS.find((s) => s.id === tab)!;
+  const sections = learnSections(AIRPORT);
+  const sec = sections.find((s) => s.id === tab) ?? sections[0]!;
   return (
     <div class="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} class="dialog learn" role="dialog" aria-modal="true" aria-labelledby="learn-title">
@@ -915,7 +920,7 @@ export function Learn({ onClose, say, voice }: { onClose: () => void; say: Say; 
         </div>
         <div class="learn-body">
           <nav aria-label="Learn sections" class="learn-nav">
-            {SECTIONS.map((s) => (
+            {sections.map((s) => (
               <button
                 type="button"
                 aria-current={s.id === tab ? 'page' : undefined}

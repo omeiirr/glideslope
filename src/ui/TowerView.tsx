@@ -2,7 +2,6 @@ import type { ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   DEG,
-  EHAM,
   FT_PER_NM,
   RAIN_VIS_M,
   TICK,
@@ -12,6 +11,7 @@ import {
   runwayById,
   type Aircraft,
 } from '../core';
+import { AIRPORT } from '../game/airport';
 import { thrustOf } from '../sound/model';
 import { sounds } from '../sound/sounds';
 import { CLEAR_VIS, cloudText, visibilityText, type Session } from '../game/session';
@@ -52,7 +52,7 @@ const VIS_STEPS = [CLEAR_VIS, 3000, 1000, 400];
 const nextVis = (v: number) => VIS_STEPS[(VIS_STEPS.indexOf(v) + 1) % VIS_STEPS.length]!;
 const CEIL_STEPS = [null, 2500, 1000, 400];
 /** The departure runway's holding point, and how far past it a departure must be before its stop bar relights (m). */
-const DEP_HOLD = runwayById(EHAM, EHAM.config.departure).entry!.path.at(-1)!;
+const DEP_HOLD = runwayById(AIRPORT, AIRPORT.config.departure).entry?.path.at(-1);
 const STOP_BAR_CLEAR_M = 120;
 const nextCeil = (c: number | null) => CEIL_STEPS[(CEIL_STEPS.indexOf(c) + 1) % CEIL_STEPS.length]!;
 
@@ -98,7 +98,7 @@ export function TowerView({
   /** Parked scenery aircraft (world m): the nearest one's APU is heard in the cab. */
   const parkedRef = useRef<{ x: number; z: number }[]>([]);
   const [cabId, setCabId] = useState(
-    () => (EHAM.towers.find((t) => t.runways.includes(EHAM.config.landing)) ?? EHAM.towers[0]!).id,
+    () => (AIRPORT.towers.find((t) => t.runways.includes(AIRPORT.config.landing)) ?? AIRPORT.towers[0]!).id,
   );
   const [bino, setBino] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
@@ -122,7 +122,7 @@ export function TowerView({
   const rendererRef = useRef<TowerRenderer | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'loading', done: 0, total: 0 });
   const [attribution, setAttribution] = useState('');
-  const cab = EHAM.towers.find((t) => t.id === cabId)!;
+  const cab = AIRPORT.towers.find((t) => t.id === cabId)!;
   // view state read by the frame loop without re-rendering
   // fov: the free zoom (mouse wheel), from the cab's 26° down to the binoculars' 2.6°; slew: turning to an aircraft
   const look = useRef({
@@ -187,8 +187,8 @@ export function TowerView({
   useEffect(() => {
     if (!autoCab || session.selectedId === null) return;
     const ac = session.sim.byId(session.selectedId);
-    const rwy = ac && (ac.kind === 'arrival' ? EHAM.config.landing : EHAM.config.departure);
-    const t = rwy && EHAM.towers.find((x) => x.runways.includes(rwy));
+    const rwy = ac && (ac.kind === 'arrival' ? AIRPORT.config.landing : AIRPORT.config.departure);
+    const t = rwy && AIRPORT.towers.find((x) => x.runways.includes(rwy));
     if (t && t.id !== live.current.cab.id) pickCab(t.id);
   }, [session.selectedId, autoCab]);
 
@@ -267,7 +267,7 @@ export function TowerView({
         kind: ac.kind,
         type: ac.type,
         airline: ac.airline,
-        pose: aircraftPose(ac, EHAM, s.tickFraction, TICK),
+        pose: aircraftPose(ac, AIRPORT, s.tickFraction, TICK),
       }));
       // scenery taxiing to and from the stands (the sim never sees it); negative ids, no labels
       const tail = s.sim.departureQueueTail();
@@ -300,6 +300,7 @@ export function TowerView({
           (a) =>
             ((a.nav.mode === 'lineup' && !a.nav.ready) || a.nav.mode === 'takeoff') &&
             isOnGround(a) &&
+            DEP_HOLD !== undefined &&
             dist(a.pos, DEP_HOLD) * 1852 < STOP_BAR_CLEAR_M,
         ),
       );
@@ -345,7 +346,7 @@ export function TowerView({
         style: 'pending' as const,
       }));
       radar.current?.draw({
-        ap: EHAM,
+        ap: AIRPORT,
         targets: [...radarTargets(s), ...sceneryTargets],
         cab: c.pos,
         bearing,
@@ -417,7 +418,7 @@ export function TowerView({
         // three.js is only downloaded when a tower view opens
         const { TowerRenderer } = await import('../render/tower3d/view');
         if (disposed) return;
-        renderer = new TowerRenderer(canvas, EHAM);
+        renderer = new TowerRenderer(canvas, AIRPORT);
         rendererRef.current = renderer;
         renderer.setVisibility(visRef.current);
         renderer.setCeiling(ceilRef.current);
@@ -446,17 +447,17 @@ export function TowerView({
         renderer.loadSurfaces(ground);
         const parked = renderer.loadApron(stands, buildings, ground);
         parkedRef.current = parked;
-        const rings = buildingRings(EHAM, buildings.buildings, stands);
-        const oriented = orientStands(EHAM, stands, rings);
-        const { graph, standNode, standEntry } = buildTaxiGraph(EHAM, ground.taxiways, oriented);
+        const rings = buildingRings(AIRPORT, buildings.buildings, stands);
+        const oriented = orientStands(AIRPORT, stands, rings);
+        const { graph, standNode, standEntry } = buildTaxiGraph(AIRPORT, ground.taxiways, oriented);
         groundTraffic.current = new GroundTraffic(
           graph,
           oriented,
           standNode,
           standEntry,
-          standFitter(EHAM, rings, ground.taxiways),
+          standFitter(AIRPORT, rings, ground.taxiways),
           parked,
-          [EHAM.config.landing, EHAM.config.departure].map((id) => runwayById(EHAM, id)!),
+          [AIRPORT.config.landing, AIRPORT.config.departure].map((id) => runwayById(AIRPORT, id)!),
         );
         radar.current?.setGround(ground);
         setAttribution(`${ground.attribution}.`);
@@ -512,7 +513,7 @@ export function TowerView({
       else if (k === 'arrowright') turn(5);
       else if (k === 'arrowup') tilt(-2);
       else if (k === 'arrowdown') tilt(2);
-      else if (k >= '1' && k <= '9' && EHAM.towers[+k - 1]) pickCab(EHAM.towers[+k - 1]!.id);
+      else if (k >= '1' && k <= '9' && AIRPORT.towers[+k - 1]) pickCab(AIRPORT.towers[+k - 1]!.id);
       else return;
       e.preventDefault();
     };
@@ -575,7 +576,7 @@ export function TowerView({
 
   const info = (ac: Readonly<Aircraft>) => {
     const nm = dist(cab.pos, ac.pos);
-    const ft = Math.max(0, Math.round((ac.alt - EHAM.elevationFt) / 50) * 50);
+    const ft = Math.max(0, Math.round((ac.alt - AIRPORT.elevationFt) / 50) * 50);
     const prio = ac.priority ? `${priorityTag(ac.priority)} · ` : '';
     return `${prio}${ac.type}/${ac.perf.wake} · ${nm.toFixed(1)} NM · ${ft} ft`;
   };
@@ -588,7 +589,7 @@ export function TowerView({
   const visAdjustable = !session.weatherFixed;
   const realisticBar = realistic && (
     <nav class="dcb" aria-label="Display control bar">
-      {EHAM.towers.map((t) =>
+      {AIRPORT.towers.map((t) =>
         B(`CAB\n${cabShort(t.name)}`, () => pickCab(t.id), t.id === cabId, `${t.name} cab`),
       )}
       {B('BINO\nB', () => setBino(!bino), bino, 'Binoculars')}
@@ -689,7 +690,8 @@ export function TowerView({
                 {session.clock.replace(/:/, '').replace(':', '/')} {session.sim.qnh}
               </span>
               <span>
-                {EHAM.icao} {String(w.dir).padStart(3, '0')}/{w.speed} VIS {visibilityText(vis).toUpperCase()}
+                {AIRPORT.icao} {String(w.dir).padStart(3, '0')}/{w.speed} VIS{' '}
+                {visibilityText(vis).toUpperCase()}
                 {ceil !== null && ` ${cloudText(ceil)}`}
               </span>
               <span>
@@ -709,7 +711,7 @@ export function TowerView({
             {cabShort(cab.name)} · {bearingText}° · {Math.round((cab.eyeHeightFt / FT_PER_NM) * 1852)} m
           </span>
           <span role="group" aria-label="Tower cab" class="seg">
-            {EHAM.towers.map((t, i) => (
+            {AIRPORT.towers.map((t, i) => (
               <button
                 type="button"
                 key={t.id}

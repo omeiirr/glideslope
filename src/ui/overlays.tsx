@@ -1,6 +1,7 @@
 import { approachAdvice } from '../game/advice';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DEG, EHAM, isOnGround, runwayById, typeName, type Aircraft, type Command } from '../core';
+import { DEG, isOnGround, runwayById, typeName, type Aircraft, type Command } from '../core';
+import { AIRPORT } from '../game/airport';
 import { SCENARIOS, type Scenario } from '../game/scenarios';
 import { phraseologyPct, weightsFor } from '../game/scoring';
 import type { ReplayFrame, Session } from '../game/session';
@@ -578,7 +579,7 @@ function Replay({ session }: { session: Session }) {
     const px = (p: { x: number; y: number }) => ({ x: w / 2 + p.x * k, y: h / 2 - p.y * k });
     g.strokeStyle = '#5a6a84';
     g.lineWidth = 2;
-    for (const r of EHAM.runways) {
+    for (const r of AIRPORT.runways) {
       const a = px(r.pos);
       const len = r.lengthFt / 6076;
       const b = px({
@@ -871,9 +872,9 @@ export function TutorialCard({ session, onInsert }: { session: Session; onInsert
 export function towerTips(session: Session, ac: Readonly<Aircraft>): string[] {
   const ctx = session.parseContext(false);
   const say = (...cmds: Command[]) => canonicalTransmission(ac.callsign, cmds, ctx);
-  const { landing, departure } = EHAM.config;
+  const { landing, departure } = AIRPORT.config;
   // the middle exit: a sensible turn-off for a typical airliner (V3 on 18R)
-  const exits = runwayById(EHAM, landing).exits ?? [];
+  const exits = runwayById(AIRPORT, landing).exits ?? [];
   const mid = exits[Math.floor(exits.length / 2)];
   const vacate: Command = mid
     ? { type: 'vacate', exit: mid.name, side: mid.side === 'L' ? 'left' : 'right' }
@@ -941,7 +942,7 @@ export function HelpCard({ session, onInsert }: { session: Session; onInsert: (t
     const next = approachAdvice(ac, session.sim.env.landing, {
       contacted: session.wasContacted(ac.callsign),
       qnh: session.sim.qnh,
-      transitionAltFt: EHAM.transitionAltitudeFt,
+      transitionAltFt: AIRPORT.transitionAltitudeFt,
     });
     why = next.why;
     tips = next.say.map((cmds) => canonicalTransmission(ac.callsign, cmds, ctx));

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { EHAM } from '../core';
+import { AIRPORT } from '../game/airport';
 import type { Session } from '../game/session';
 import { fitRange, hitTest, type HitMap, type Scene, type View } from '../render/common';
 import { drawModern } from '../render/modern/scope';
@@ -66,8 +66,8 @@ export function ScopeView({ session, realistic, dcb, range, recenter, onCycleRan
       );
       const t0 = performance.now();
       hit.current = real
-        ? drawRealistic(ctx, view.current, scene, EHAM, opts)
-        : drawModern(ctx, view.current, scene, EHAM);
+        ? drawRealistic(ctx, view.current, scene, AIRPORT, opts)
+        : drawModern(ctx, view.current, scene, AIRPORT);
       // dev-only hooks for performance checks and debugging
       if (import.meta.env.DEV)
         Object.assign(window, { __vectors: s, __drawMs: performance.now() - t0, __sounds: sounds });

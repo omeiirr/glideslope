@@ -1,4 +1,5 @@
-import { EHAM, headingVec, runwayById, type SpawnSpec, type TrafficConfig } from '../core';
+import { headingVec, runwayById, type SpawnSpec, type TrafficConfig } from '../core';
+import { AIRPORT } from './airport';
 
 /** Pure-data scenario description (JSON-compatible). */
 export interface Scenario {
@@ -48,7 +49,7 @@ const student = (x: number, y: number, hdg: number, alt: number, ias = 220): Spa
   onFrequency: true,
 });
 
-const FINAL = runwayById(EHAM, EHAM.config.landing);
+const FINAL = runwayById(AIRPORT, AIRPORT.config.landing);
 /**
  * A point `d` NM out along the landing runway's final (negative: past the threshold), `right` NM to the right of
  * the inbound course (seen from an aircraft on final; for 18R that is west). The radar lessons' geometry.

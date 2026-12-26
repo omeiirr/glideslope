@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { EHAM } from '../core';
+import { AIRPORT } from '../game/airport';
 import { checkPhrase, drillContext, modelAnswer, PHRASE_TASKS, type DrillResult } from '../game/drills';
 import { STUDENT } from '../game/scenarios';
 import { controllerPhrase } from '../phraseology/phrases';
@@ -22,7 +22,7 @@ export function PhraseDrill({ say, voice }: { say: Say; voice?: VoiceInput }) {
   const [result, setResult] = useState<DrillResult | null>(null);
   const [score, setScore] = useState({ correct: 0, done: 0 });
   const task = PHRASE_TASKS[order[n % order.length]!]!;
-  const answer = controllerPhrase(STUDENT, task.want, { airport: EHAM, qnh: EHAM.qnh }, task.ac);
+  const answer = controllerPhrase(STUDENT, task.want, { airport: AIRPORT, qnh: AIRPORT.qnh }, task.ac);
 
   const check = (said: string) => {
     if (!said.trim() || result) return;

@@ -1,4 +1,5 @@
-import { EHAM, onRadar } from '../core';
+import { onRadar } from '../core';
+import { AIRPORT } from '../game/airport';
 import type { Session } from '../game/session';
 import type { Settings } from '../game/settings';
 import type { RealisticOptions } from '../render/realistic/scope';
@@ -76,7 +77,7 @@ export function RealisticDcb({
       {B(`CHAR\nSIZE ${dcb.charSize}`, () =>
         setDcb({ ...dcb, charSize: dcb.charSize >= 16 ? 10 : dcb.charSize + 2 }),
       )}
-      {B(`SITE\n${EHAM.icao}`)}
+      {B(`SITE\n${AIRPORT.icao}`)}
       {B(session.paused ? 'RESUME' : 'PAUSE', () => session.setPaused(!session.paused), session.paused)}
       {B(
         `RATE\n${session.speed}X`,
@@ -123,7 +124,7 @@ export function RealisticChrome({
           OK/OK/NA {range} RR{dcb.rr}
         </span>
         <span>
-          {EHAM.icao} {String(w.dir).padStart(3, '0')}/{w.speed}
+          {AIRPORT.icao} {String(w.dir).padStart(3, '0')}/{w.speed}
         </span>
         <span>
           SCORE {session.score} LND {session.stats.landed}

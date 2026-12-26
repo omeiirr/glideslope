@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { EHAM, dist, isOnGround, priorityTag, runwayFrame, type Aircraft } from '../core';
+import { dist, isOnGround, priorityTag, runwayFrame, type Aircraft } from '../core';
+import { AIRPORT } from '../game/airport';
 import type { LogEntry, Session } from '../game/session';
 import type { Settings } from '../game/settings';
 import { RULE_TEXT, chip } from '../phraseology/phrases';
@@ -72,7 +73,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
         </svg>
         <span class="brand-name">{f.name}</span>
         <span class="mono dim">
-          {EHAM.icao} · {session.tower ? 'TWR' : 'APP'} {f.mhz}
+          {AIRPORT.icao} · {session.tower ? 'TWR' : 'APP'} {f.mhz}
         </span>
       </div>
       <div class="seg" role="group" aria-label="Display mode">
@@ -258,7 +259,7 @@ export function Strips({ session }: { session: Session }) {
             <span>
               {ac.kind === 'departure' ? '↑ ' : ''}
               {
-                ac.tgtAlt > EHAM.transitionAltitudeFt
+                ac.tgtAlt > AIRPORT.transitionAltitudeFt
                   ? String(Math.round(ac.tgtAlt / 100)).padStart(3, '0')
                   : Math.round(ac.tgtAlt / 100) * 100 /* on the glideslope the target is not a round number */
               }
@@ -283,7 +284,7 @@ export function Strips({ session }: { session: Session }) {
     <aside class="left" aria-label="Flight strips">
       <div class="panel-title">
         <span>ARRIVAL SEQUENCE</span>
-        <span>RWY {EHAM.config.landing}</span>
+        <span>RWY {AIRPORT.config.landing}</span>
       </div>
       <div class="strips" title="Drag to reorder, or focus a strip and press Alt+Up / Alt+Down">
         {sorted.map((ac, i) => strip(ac, i + 1))}
@@ -295,7 +296,7 @@ export function Strips({ session }: { session: Session }) {
       </div>
       <div class="panel-title" style="padding-top:18px">
         <span>DEPARTURES</span>
-        <span>RWY {EHAM.config.departure}</span>
+        <span>RWY {AIRPORT.config.departure}</span>
       </div>
       <div class="strips" style="padding-bottom:16px">
         {departures.map((ac) => strip(ac, null))}
@@ -630,8 +631,8 @@ export function PttBar({
                 !session.tower
                   ? 'turn left heading 270'
                   : session.selected?.kind === 'departure'
-                    ? `runway ${EHAM.config.departure}, line up and wait`
-                    : `runway ${EHAM.config.landing}, cleared to land`
+                    ? `runway ${AIRPORT.config.departure}, line up and wait`
+                    : `runway ${AIRPORT.config.landing}, cleared to land`
               }`}
               aria-label="Type a transmission and press Enter to send. Up and Down recall earlier ones."
               autocomplete="off"

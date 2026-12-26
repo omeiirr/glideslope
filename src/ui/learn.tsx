@@ -1,6 +1,7 @@
 import type { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
-import { EHAM, runwayById, transitionLevel, wakeMinimum, type Command, type Wake } from '../core';
+import { runwayById, transitionLevel, wakeMinimum, type Command, type Wake } from '../core';
+import { AIRPORT } from '../game/airport';
 import { STUDENT } from '../game/scenarios';
 import { spell, spokenCallsign } from '../phraseology/callsign';
 import type { AcContext } from '../phraseology/parser';
@@ -12,14 +13,14 @@ import { useDialog } from './overlays';
 /** Speak a phrase in a pilot voice (no-op when voices are off). */
 export type Say = (p: Phrase) => void;
 
-const env = { airport: EHAM, qnh: EHAM.qnh };
+const env = { airport: AIRPORT, qnh: AIRPORT.qnh };
 /** Example aircraft for command phrases: level at FL070, heading east, 250 kt, no QNH given yet. */
 const AC = { callsign: STUDENT, alt: 7000, hdg: 90, ias: 250, qnhGiven: false };
-const APP = EHAM.frequencies.approach;
-const TWR = EHAM.frequencies.tower;
-const RADAR = EHAM.frequencies.radar;
-const TA = EHAM.transitionAltitudeFt;
-const TL = transitionLevel(EHAM, EHAM.qnh);
+const APP = AIRPORT.frequencies.approach;
+const TWR = AIRPORT.frequencies.tower;
+const RADAR = AIRPORT.frequencies.radar;
+const TA = AIRPORT.transitionAltitudeFt;
+const TL = transitionLevel(AIRPORT, AIRPORT.qnh);
 
 function Listen({ p, say }: { p: Phrase; say: Say }) {
   return (
@@ -136,7 +137,7 @@ function Basics({ say }: { say: Say }) {
 const p = (text: string, speech: string): Phrase => ({ text, speech });
 
 function Values({ say }: { say: Say }) {
-  const rwy = EHAM.config.landing;
+  const rwy = AIRPORT.config.landing;
   const rows: [string, Phrase, string][] = [
     ['Heading', p('heading 090', `heading ${spell('090')}`), 'Always three digits, each said separately.'],
     ['Speed', p('180 knots', `${spell('180')} knots`), 'Digits separately, then “knots”.'],
@@ -158,7 +159,7 @@ function Values({ say }: { say: Say }) {
     ],
     [
       'QNH',
-      p(`QNH ${EHAM.qnh}`, `Q N H ${spell(String(EHAM.qnh))}`),
+      p(`QNH ${AIRPORT.qnh}`, `Q N H ${spell(String(AIRPORT.qnh))}`),
       'Pressure in hectopascals, digits separately.',
     ],
     ['QNH', p('QNH 998', `Q N H ${spell('998')}`), 'Below 1000 it has three digits.'],
@@ -196,12 +197,12 @@ function Values({ say }: { say: Say }) {
         accepts both.
       </p>
       {callsigns.map((cs) => (
-        <Ex p={p(cs, spokenCallsign(cs, EHAM.airlines))} say={say} />
+        <Ex p={p(cs, spokenCallsign(cs, AIRPORT.airlines))} say={say} />
       ))}
       <table class="ref compact">
         <caption>Telephony designators in this game</caption>
         <tbody>
-          {EHAM.airlines.map((a) => (
+          {AIRPORT.airlines.map((a) => (
             <tr>
               <th scope="row" class="mono">
                 {a.icao}
@@ -225,7 +226,7 @@ interface CommandDoc {
   custom?: { you: Phrase; pilot: Phrase | null };
 }
 
-const CS_SPOKEN = spokenCallsign(STUDENT, EHAM.airlines);
+const CS_SPOKEN = spokenCallsign(STUDENT, AIRPORT.airlines);
 const COMMANDS: CommandDoc[] = [
   {
     title: 'Answer a check-in',
@@ -258,12 +259,12 @@ const COMMANDS: CommandDoc[] = [
   },
   {
     title: 'Descend to an altitude',
-    cmds: [{ type: 'altitude', altitude: 3000, fl: false, qnh: EHAM.qnh }],
+    cmds: [{ type: 'altitude', altitude: 3000, fl: false, qnh: AIRPORT.qnh }],
     note: `At or below ${TA} ft use “altitude”, and give the QNH with the first such clearance.`,
   },
   {
     title: 'Pass a new QNH',
-    cmds: [{ type: 'qnh', qnh: EHAM.qnh }],
+    cmds: [{ type: 'qnh', qnh: AIRPORT.qnh }],
     note: `In longer sessions the weather changes: the log announces a new ATIS letter, QNH and wind. Pilots then need the new QNH: give it with the next clearance to an altitude, and on its own to aircraft already at or below ${TA} ft.`,
   },
   {
@@ -316,7 +317,7 @@ const COMMANDS: CommandDoc[] = [
     title: 'Clear the ILS approach',
     cmds: [
       { type: 'heading', heading: 210, turn: 'left' },
-      { type: 'ils', runway: EHAM.config.landing },
+      { type: 'ils', runway: AIRPORT.config.landing },
     ],
     note: 'Usually combined with a heading that intercepts the final at 30° or less. Always include the runway.',
   },
@@ -420,7 +421,7 @@ function Commands({ say }: { say: Say }) {
           STUDENT,
           [
             { type: 'heading', heading: 210, turn: 'left' },
-            { type: 'altitude', altitude: 2000, fl: false, qnh: EHAM.qnh },
+            { type: 'altitude', altitude: 2000, fl: false, qnh: AIRPORT.qnh },
             { type: 'speed', speed: 180 },
           ],
           env,
@@ -446,7 +447,7 @@ function Commands({ say }: { say: Say }) {
 
 function Levels({ say }: { say: Say }) {
   const tl = (fl: number) => `FL${String(fl).padStart(3, '0')}`;
-  const table = [...EHAM.transitionLevels].reverse();
+  const table = [...AIRPORT.transitionLevels].reverse();
   return (
     <>
       <p>
@@ -458,7 +459,7 @@ function Levels({ say }: { say: Say }) {
         <dt>QNH</dt>
         <dd>
           The local pressure setting (in hectopascals) that makes the altimeter read height above sea level.
-          Today at {EHAM.name} it is {EHAM.qnh}. Near the ground everyone uses QNH, so heights match the
+          Today at {AIRPORT.name} it is {AIRPORT.qnh}. Near the ground everyone uses QNH, so heights match the
           terrain and the charts.
         </dd>
         <dt>Altitude</dt>
@@ -473,7 +474,7 @@ function Levels({ say }: { say: Say }) {
         </dd>
         <dt>Transition altitude</dt>
         <dd>
-          The altitude at or below which you use altitudes. At {EHAM.name} it is fixed at <b>{TA} ft</b>.
+          The altitude at or below which you use altitudes. At {AIRPORT.name} it is fixed at <b>{TA} ft</b>.
           Climbing through it, pilots switch to standard pressure.
         </dd>
         <dt>Transition level</dt>
@@ -524,7 +525,7 @@ function Levels({ say }: { say: Say }) {
         label="Arrival at FL070"
         p={controllerPhrase(
           STUDENT,
-          [{ type: 'altitude', altitude: 3000, fl: false, qnh: EHAM.qnh }],
+          [{ type: 'altitude', altitude: 3000, fl: false, qnh: AIRPORT.qnh }],
           env,
           AC,
         )}
@@ -563,15 +564,15 @@ function Approach() {
         </dd>
         <dt>Initial approach fix (IAF)</dt>
         <dd>
-          Where arrivals enter your airspace: {EHAM.stars.map((s) => s.iaf).join(', ')}. Each has a published
-          hold for when you need to delay traffic.
+          Where arrivals enter your airspace: {AIRPORT.stars.map((s) => s.iaf).join(', ')}. Each has a
+          published hold for when you need to delay traffic.
         </dd>
         <dt>ILS</dt>
         <dd>
           The instrument landing system guides aircraft to the runway with two radio beams: the{' '}
           <b>localizer</b> (left and right, along the extended centreline) and the <b>glideslope</b> (up and
           down, a 3° descent, about 300 ft per mile). On the scope, the dashed line north of runway{' '}
-          {EHAM.config.landing} is the localizer, with ticks every 5 miles.
+          {AIRPORT.config.landing} is the localizer, with ticks every 5 miles.
         </dd>
         <dt>Intercepting the localizer</dt>
         <dd>
@@ -694,13 +695,13 @@ function Procedure({ say }: { say: Say }) {
       <p>
         How an arrival gets from its first call to {TWR.name}, as this game teaches it (simplified: Schiphol
         publishes transitions that do much the same). Arrivals from{' '}
-        {EHAM.stars
-          .filter((s) => EHAM.fixes[s.iaf]!.x < 0)
+        {AIRPORT.stars
+          .filter((s) => AIRPORT.fixes[s.iaf]!.x < 0)
           .map((s) => s.iaf)
           .join(' and ')}{' '}
         join the west side, those from{' '}
-        {EHAM.stars
-          .filter((s) => EHAM.fixes[s.iaf]!.x >= 0)
+        {AIRPORT.stars
+          .filter((s) => AIRPORT.fixes[s.iaf]!.x >= 0)
           .map((s) => s.iaf)
           .join(' and ')}{' '}
         the east side.
@@ -710,7 +711,7 @@ function Procedure({ say }: { say: Say }) {
         width="100%"
         viewBox="-30 0 420 290"
         role="img"
-        aria-label={`Diagram of the arrival pattern for runway ${EHAM.config.landing}: a downwind leg 6 miles either side of the final at 3000 ft, a base leg about 14 miles out at 2000 ft, then a 30 degree intercept joining the final about 8 miles out.`}
+        aria-label={`Diagram of the arrival pattern for runway ${AIRPORT.config.landing}: a downwind leg 6 miles either side of the final at 3000 ft, a base leg about 14 miles out at 2000 ft, then a 30 degree intercept joining the final about 8 miles out.`}
       >
         <defs>
           <marker
@@ -736,7 +737,7 @@ function Procedure({ say }: { say: Say }) {
         ))}
         <line x1={X0} y1={RWY_Y} x2={X0} y2={RWY_Y + 24} stroke="var(--text)" stroke-width="5" />
         <text x={X0 + 8} y={RWY_Y + 20}>
-          {EHAM.config.landing}
+          {AIRPORT.config.landing}
         </text>
         <PatternSide side={-1} />
         <PatternSide side={1} />
@@ -772,7 +773,7 @@ function Procedure({ say }: { say: Say }) {
             cmds: [
               { type: 'heading', heading: 155, turn: 'right' },
               { type: 'altitude', altitude: 2000, fl: false },
-              { type: 'ils', runway: EHAM.config.landing },
+              { type: 'ils', runway: AIRPORT.config.landing },
             ],
             note: 'Heading, level and clearance in one transmission: the pilot reads all three back.',
           },
@@ -791,11 +792,11 @@ function Procedure({ say }: { say: Say }) {
 
 // ------------------------------------------------------------------ 6. tower
 
-const { landing: LAND, departure: DEP } = EHAM.config;
-const towerEnv = { ...env, wind: EHAM.wind };
-const GND = EHAM.frequencies.ground;
-const DEPF = EHAM.frequencies.departure;
-const EXITS = runwayById(EHAM, LAND).exits ?? [];
+const { landing: LAND, departure: DEP } = AIRPORT.config;
+const towerEnv = { ...env, wind: AIRPORT.wind };
+const GND = AIRPORT.frequencies.ground;
+const DEPF = AIRPORT.frequencies.departure;
+const EXITS = runwayById(AIRPORT, LAND).exits ?? [];
 const MID = EXITS[Math.floor(EXITS.length / 2)];
 const TOWER_COMMANDS: CommandDoc[] = [
   {

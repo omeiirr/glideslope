@@ -1,5 +1,6 @@
 import ehamJson from '../../data/airports/EHAM.json';
 import { loadAirport, type AirportJson } from './airport/load';
+import type { Airport } from './airport/types';
 
 export * from './sim';
 export { Rng } from './rng';
@@ -23,4 +24,6 @@ export * from './rules/separation';
 export type { TrafficConfig, SpawnSpec, PlannedDeparture } from './traffic/spawner';
 
 export const EHAM = loadAirport(ehamJson as unknown as AirportJson);
+/** Airports the app can run; a test may add another. */
+export const AIRPORTS: Record<string, Airport> = { EHAM };
 export { typeName, typeMatches } from './commands/apply';

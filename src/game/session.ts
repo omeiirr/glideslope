@@ -1,5 +1,4 @@
 import {
-  EHAM,
   RAIN_VIS_M,
   Rng,
   Sim,
@@ -31,6 +30,7 @@ import {
 import { corruptReadback } from '../phraseology/readbackError';
 import { spokenCallsign } from '../phraseology/callsign';
 import { Frequency, type Transmission } from '../radio/frequency';
+import { AIRPORT } from './airport';
 import type { Scenario } from './scenarios';
 import { emptyStats, phraseScore, totalScore, type Stats } from './scoring';
 import type { Settings } from './settings';
@@ -159,7 +159,7 @@ export class Session {
     this.tower = scenario.view === 'tower';
     this.mine = this.tower ? 'tower' : 'app';
     const seed = scenario.seed || Date.now() & 0xffff;
-    this.sim = new Sim(EHAM, {
+    this.sim = new Sim(AIRPORT, {
       seed,
       traffic: scenario.traffic,
       strictIls: this.mode === 'pro',
@@ -228,11 +228,11 @@ export class Session {
   }
   /** The player's station: name and frequency. */
   get station() {
-    return this.tower ? EHAM.frequencies.tower : EHAM.frequencies.approach;
+    return this.tower ? AIRPORT.frequencies.tower : AIRPORT.frequencies.approach;
   }
   /** Where the player hands aircraft on to: Ground and Departure in the tower, Tower and Radar at Approach. */
   get handoffs() {
-    const f = EHAM.frequencies;
+    const f = AIRPORT.frequencies;
     return (this.tower ? [f.ground, f.departure] : [f.tower, f.radar]).map((x) => ({
       ...x,
       short: x.name.replace(/^\S+ /, ''), // "Schiphol Ground" → "Ground"
@@ -383,17 +383,17 @@ export class Session {
   private changeWeather() {
     const r = () => this.events.next();
     const sim = this.sim;
-    const tl = transitionLevel(EHAM, sim.qnh);
+    const tl = transitionLevel(AIRPORT, sim.qnh);
     const dq = r() < 0.7 ? (r() < 0.5 ? -1 : 1) * (r() < 0.6 ? 1 : 2) : 0;
     const w = sim.env.wind;
     const dir = norm360(Math.round((w.dir + (r() - 0.5) * 50) / 10) * 10) || 360;
     const speed = Math.min(25, Math.max(3, Math.round(w.speed + (r() - 0.5) * 10)));
     sim.updateWeather({ qnh: sim.qnh + dq, wind: { dir, speed } });
-    const tl2 = transitionLevel(EHAM, sim.qnh);
+    const tl2 = transitionLevel(AIRPORT, sim.qnh);
     const wind = `wind ${String(dir).padStart(3, '0')}/${speed}`;
     this.system(
       dq
-        ? `New ATIS, information ${sim.atis}: QNH ${sim.qnh}${tl2 !== tl ? `, transition level FL${String(tl2).padStart(3, '0')}` : ''}, ${wind}. Give the new QNH with the next clearance to an altitude, and to aircraft already at or below ${EHAM.transitionAltitudeFt} ft (“QNH ${sim.qnh}”).`
+        ? `New ATIS, information ${sim.atis}: QNH ${sim.qnh}${tl2 !== tl ? `, transition level FL${String(tl2).padStart(3, '0')}` : ''}, ${wind}. Give the new QNH with the next clearance to an altitude, and to aircraft already at or below ${AIRPORT.transitionAltitudeFt} ft (“QNH ${sim.qnh}”).`
         : `New ATIS, information ${sim.atis}: QNH ${sim.qnh} unchanged, ${wind}.`,
     );
     this.nextWeatherAt = sim.time + (12 + r() * 8) * 60;
@@ -482,7 +482,7 @@ export class Session {
     const sim = this.sim;
     for (const ac of sim.aircraft) {
       if (ac.comms !== 'tower') continue;
-      if (ac.kind === 'departure' && !isOnGround(ac) && ac.alt >= EHAM.elevationFt + LATE_DEP_HANDOFF_FT) {
+      if (ac.kind === 'departure' && !isOnGround(ac) && ac.alt >= AIRPORT.elevationFt + LATE_DEP_HANDOFF_FT) {
         sim.command(ac.callsign, [{ type: 'handoff', to: 'departure' }]);
         this.stats.departuresOut++;
         if (this.mode === 'pro') {
@@ -532,7 +532,7 @@ export class Session {
   }
 
   private spoken(cs: string) {
-    return spokenCallsign(cs, EHAM.airlines);
+    return spokenCallsign(cs, AIRPORT.airlines);
   }
 
   private onEvent(e: SimEvent) {
@@ -612,7 +612,7 @@ export class Session {
         // Approach: the Tower coordinates a missed approach on the landline before the pilot calls back
         if (!this.tower && e.ac.kind === 'arrival')
           this.system(
-            `Tower (landline): ${e.ac.callsign} going around, runway heading, ${EHAM.missedApproachAltFt} feet.`,
+            `Tower (landline): ${e.ac.callsign} going around, runway heading, ${AIRPORT.missedApproachAltFt} feet.`,
           );
         this.pilotSays(
           e.ac.callsign,
@@ -665,7 +665,7 @@ export class Session {
   /** Rough unimpeded flying time from spawn to touchdown, for the delay statistic. */
   private nominalTime(ac: Aircraft): number {
     if (ac.kind !== 'arrival') return 0;
-    const iaf = EHAM.fixes[EHAM.stars.find((s) => s.id === ac.route)?.iaf ?? '']!;
+    const iaf = AIRPORT.fixes[AIRPORT.stars.find((s) => s.id === ac.route)?.iaf ?? '']!;
     if (!iaf) return 0;
     const nm = 12 + dist(iaf, this.sim.env.landing.pos) + 6;
     return (nm / 215) * 3600;
@@ -724,7 +724,7 @@ export class Session {
       }));
     const sel = this.selected;
     return {
-      airport: EHAM,
+      airport: AIRPORT,
       qnh: this.sim.qnh,
       aircraft,
       defaultCallsign: defaultToSelected && sel?.comms === this.mine ? sel.callsign : undefined,
@@ -893,7 +893,7 @@ export class Session {
       this.rng.next() < (drill ? DRILL_ERROR_RATE : this.settings.readbackErrorRate)
     ) {
       const exits = (this.sim.env.landing.exits ?? []).map((e) => e.name);
-      error = corruptReadback(r.commands, EHAM.transitionAltitudeFt, () => this.rng.next(), exits);
+      error = corruptReadback(r.commands, AIRPORT.transitionAltitudeFt, () => this.rng.next(), exits);
       if (error && error.flown.every((c) => this.sim.validate(cs, c).ok)) {
         flown = error.flown;
         rbCmds = error.commands;

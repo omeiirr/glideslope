@@ -1,6 +1,7 @@
 import type { ComponentChild, Ref } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { EHAM, dist, isOnGround, priorityTag, runwayById, type Aircraft } from '../core';
+import { dist, isOnGround, priorityTag, runwayById, type Aircraft } from '../core';
+import { AIRPORT } from '../game/airport';
 import type { Session } from '../game/session';
 import { sounds } from '../sound/sounds';
 import { RADAR_RANGE_NM, type RadarTarget } from '../render/groundradar';
@@ -32,12 +33,12 @@ const AWAY: Record<string, string> = {
 /** The three desk bays, as on the design board: arrivals, on runway, departures. */
 export function towerBays(session: Session) {
   const sim = session.sim;
-  const { landing, departure } = EHAM.config;
+  const { landing, departure } = AIRPORT.config;
   const occupants = new Set(
     [...sim.runwayOccupants(landing), ...sim.runwayOccupants(departure)].map((a) => a.id),
   );
-  const land = runwayById(EHAM, landing);
-  const dep = runwayById(EHAM, departure);
+  const land = runwayById(AIRPORT, landing);
+  const dep = runwayById(AIRPORT, departure);
   const onRunway = sim.aircraft.filter((a) => occupants.has(a.id));
   const arrivals = sim.aircraft
     .filter((a) => a.kind === 'arrival' && !occupants.has(a.id) && !isOnGround(a))
@@ -94,7 +95,7 @@ function stripWhere(
 
 /** Radar targets: everything within range, styled like the labels in the window. */
 export function radarTargets(session: Session): RadarTarget[] {
-  const land = runwayById(EHAM, EHAM.config.landing);
+  const land = runwayById(AIRPORT, AIRPORT.config.landing);
   return session.sim.aircraft
     .filter((a) => Math.hypot(a.pos.x, a.pos.y) < RADAR_RANGE_NM)
     .map((a) => ({

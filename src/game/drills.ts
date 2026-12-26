@@ -2,9 +2,10 @@
  * Phraseology drills (Learn → Practise phrases): a situation, the player says or types the instruction, and the
  * parser checks it against what was asked, with the ICAO phrase as the model answer. No traffic, no sim.
  */
-import { EHAM, type Command } from '../core';
+import { type Command } from '../core';
 import { parse, type AcContext, type ParseContext } from '../phraseology/parser';
 import { canonicalTransmission, chip, RULE_TEXT } from '../phraseology/phrases';
+import { AIRPORT } from './airport';
 import { STUDENT } from './scenarios';
 
 export interface PhraseTask {
@@ -24,8 +25,8 @@ const ac = (o: Partial<AcContext> = {}): AcContext => ({
   qnhGiven: false,
   ...o,
 });
-const RWY = EHAM.config.landing;
-const QNH = EHAM.qnh;
+const RWY = AIRPORT.config.landing;
+const QNH = AIRPORT.qnh;
 
 export const PHRASE_TASKS: PhraseTask[] = [
   {
@@ -101,7 +102,11 @@ export const PHRASE_TASKS: PhraseTask[] = [
   },
 ];
 
-export const drillContext = (t: PhraseTask): ParseContext => ({ airport: EHAM, qnh: QNH, aircraft: [t.ac] });
+export const drillContext = (t: PhraseTask): ParseContext => ({
+  airport: AIRPORT,
+  qnh: QNH,
+  aircraft: [t.ac],
+});
 
 /** The model answer: the ICAO phrase for the task. */
 export const modelAnswer = (t: PhraseTask) => canonicalTransmission(STUDENT, t.want, drillContext(t));

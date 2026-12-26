@@ -1525,6 +1525,9 @@ dl.defs dd {
   font-size: 15px;
   padding: 10px 18px;
 }
+.menu-airport {
+  justify-content: flex-start;
+}
 .menu-tabs {
   align-self: flex-start;
   flex-wrap: wrap;

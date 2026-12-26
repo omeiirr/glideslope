@@ -1,5 +1,5 @@
-import { headingVec, runwayById, type SpawnSpec, type TrafficConfig } from '../core';
-import { AIRPORT } from './airport';
+import { headingVec, runwayById, type Airport, type SpawnSpec, type TrafficConfig } from '../core';
+import { AIRPORT, hasLessons, hasTower } from './airport';
 
 /** Pure-data scenario description (JSON-compatible). */
 export interface Scenario {
@@ -484,3 +484,12 @@ export const SCENARIOS: Scenario[] = [
 ];
 
 export const scenarioById = (id: string): Scenario => SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[5]!;
+
+/**
+ * The scenarios that make sense at `ap`: lessons and drills are Schiphol's, and the tower needs a cab and runways
+ * to work from. Order is unchanged, so the tutorial's sequence holds at EHAM (where everything plays).
+ */
+export const scenariosFor = (ap: Airport): Scenario[] =>
+  SCENARIOS.filter(
+    (s) => !((s.lesson || s.drill) && !hasLessons(ap)) && !(s.view === 'tower' && !hasTower(ap)),
+  );

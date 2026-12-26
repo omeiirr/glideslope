@@ -1,8 +1,8 @@
 import { approachAdvice } from '../game/advice';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DEG, isOnGround, runwayById, typeName, type Aircraft, type Command } from '../core';
-import { AIRPORT } from '../game/airport';
-import { SCENARIOS, type Scenario } from '../game/scenarios';
+import { DEG, isOnGround, runwayById, typeName, AIRPORTS, type Aircraft, type Command } from '../core';
+import { AIRPORT, bestKey, hasTower, saveAirport } from '../game/airport';
+import { scenariosFor, type Scenario } from '../game/scenarios';
 import { phraseologyPct, weightsFor } from '../game/scoring';
 import type { ReplayFrame, Session } from '../game/session';
 import type { Settings } from '../game/settings';
@@ -67,6 +67,28 @@ const TABS = [
   { id: 'pro', label: 'Professional', hint: 'Real separation rules and penalties, scored.' },
 ] as const;
 
+/**
+ * The tabs that have something to show at this airport: radar training needs a lesson or a drill, tower a lesson or
+ * a Pro scenario, and free play and Pro a non-tower beginner or Pro scenario. Order follows TABS.
+ */
+export function menuTabs(list: Scenario[]): (typeof TABS)[number][] {
+  return TABS.filter((t) => {
+    switch (t.id) {
+      case 'radar':
+        return list.some((s) => !s.view && (s.lesson || s.drill));
+      case 'tower':
+        return list.some((s) => s.view === 'tower' && (s.lesson || s.mode === 'pro'));
+      case 'free':
+        return list.some((s) => !s.lesson && !s.drill && s.mode === 'beginner');
+      case 'pro':
+        return list.some((s) => !s.lesson && !s.view && s.mode === 'pro');
+    }
+  });
+}
+
+/** What this airport can play; computed once, as the airport needs a reload to change. */
+const PLAYABLE = scenariosFor(AIRPORT);
+
 export function Menu({
   progress,
   onStart,
@@ -83,8 +105,10 @@ export function Menu({
   onSound: (on: boolean) => void;
 }) {
   const ref = useDialog();
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('radar');
+  const tabs = menuTabs(PLAYABLE);
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>(tabs[0]?.id ?? 'radar');
   const group = (title: string, list: Scenario[]) => {
+    if (list.length === 0) return null;
     const lessons = list.filter((s) => s.lesson);
     const done = lessons.filter((s) => progress.lessons.includes(s.lesson!)).length;
     return (
@@ -99,27 +123,28 @@ export function Menu({
           )}
         </h2>
         <div class="cards">
-          {list.map((s) => (
-            <button type="button" class="card" key={s.id} onClick={() => onStart(s)}>
-              <b>
-                {s.name}
-                {s.lesson && progress.lessons.includes(s.lesson) ? ' ✓' : ''}
-              </b>
-              <span>{s.blurb}</span>
-              {s.minutes && <span class="mono">About {s.minutes} min</span>}
-              {progress.best[s.id] !== undefined && (
-                <span class="mono">Best {progress.best[s.id]!.toLocaleString('en')}</span>
-              )}
-            </button>
-          ))}
+          {list.map((s) => {
+            const best = progress.best[bestKey(AIRPORT, s.id)];
+            return (
+              <button type="button" class="card" key={s.id} onClick={() => onStart(s)}>
+                <b>
+                  {s.name}
+                  {s.lesson && progress.lessons.includes(s.lesson) ? ' ✓' : ''}
+                </b>
+                <span>{s.blurb}</span>
+                {s.minutes && <span class="mono">About {s.minutes} min</span>}
+                {best !== undefined && <span class="mono">Best {best.toLocaleString('en')}</span>}
+              </button>
+            );
+          })}
         </div>
       </>
     );
   };
   // one obvious first click: the next unfinished lesson, then free play
-  const lessons = SCENARIOS.filter((s) => s.lesson && !s.view);
+  const lessons = PLAYABLE.filter((s) => s.lesson && !s.view);
   const next = lessons.find((s) => !progress.lessons.includes(s.lesson!));
-  const start = next ?? SCENARIOS.find((s) => s.id === 'free')!;
+  const start = next ?? PLAYABLE.find((s) => s.id === 'free')!;
   const startLabel = !next
     ? 'Play: Radar free play'
     : `${next === lessons[0] ? 'Start the tutorial' : 'Continue'}: ${next.name.replace(/^\d+ · /, '')}, about ${next.minutes} min`;
@@ -139,7 +164,7 @@ export function Menu({
             <h1 id="menu-title" class="menu-title">
               Glideslope
             </h1>
-            <div class="menu-sub">Schiphol Approach &amp; Tower</div>
+            <div class="menu-sub">Schiphol Approach{hasTower(AIRPORT) ? ' & Tower' : ''}</div>
           </div>
           <button
             type="button"
@@ -162,23 +187,39 @@ export function Menu({
           </button>
           <span class="dim">or choose below</span>
         </p>
+        <label class="form-row menu-airport">
+          <span>Airport</span>
+          <select
+            value={AIRPORT.icao}
+            onChange={(e) => {
+              saveAirport((e.target as HTMLSelectElement).value);
+              location.reload();
+            }}
+          >
+            {Object.values(AIRPORTS).map((ap) => (
+              <option value={ap.icao}>
+                {ap.name} ({ap.icao})
+              </option>
+            ))}
+          </select>
+        </label>
         <div class="seg menu-tabs" role="group" aria-label="What to play">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button type="button" key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
               {t.label}
             </button>
           ))}
         </div>
-        <p class="dim">{TABS.find((t) => t.id === tab)!.hint}</p>
+        <p class="dim">{tabs.find((t) => t.id === tab)?.hint ?? ''}</p>
         {tab === 'radar' && (
           <>
             {group(
               'Lessons',
-              SCENARIOS.filter((s) => s.lesson && !s.view),
+              PLAYABLE.filter((s) => s.lesson && !s.view),
             )}
             {group(
               'Practice',
-              SCENARIOS.filter((s) => s.drill),
+              PLAYABLE.filter((s) => s.drill),
             )}
           </>
         )}
@@ -186,23 +227,23 @@ export function Menu({
           <>
             {group(
               'Lessons',
-              SCENARIOS.filter((s) => s.view === 'tower' && s.lesson),
+              PLAYABLE.filter((s) => s.view === 'tower' && s.lesson),
             )}
             {group(
               'Professional scenarios',
-              SCENARIOS.filter((s) => s.view === 'tower' && !s.lesson && s.mode === 'pro'),
+              PLAYABLE.filter((s) => s.view === 'tower' && !s.lesson && s.mode === 'pro'),
             )}
           </>
         )}
         {tab === 'free' &&
           group(
             'Free play',
-            SCENARIOS.filter((s) => !s.lesson && !s.drill && s.mode === 'beginner'),
+            PLAYABLE.filter((s) => !s.lesson && !s.drill && s.mode === 'beginner'),
           )}
         {tab === 'pro' &&
           group(
             'Professional scenarios',
-            SCENARIOS.filter((s) => !s.lesson && !s.view && s.mode === 'pro'),
+            PLAYABLE.filter((s) => !s.lesson && !s.view && s.mode === 'pro'),
           )}
         <div style="display:flex;gap:8px;justify-content:space-between;align-items:center">
           <span style="display:flex;gap:8px">

@@ -1,6 +1,7 @@
 import type { ComponentChild } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { SCENARIOS, type Scenario } from '../game/scenarios';
+import { scenariosFor, type Scenario } from '../game/scenarios';
+import { AIRPORT, bestKey } from '../game/airport';
 import { Session, type LogEntry } from '../game/session';
 import { DEFAULT_SETTINGS, load, save, type Settings } from '../game/settings';
 import { DEFAULT_DCB } from '../render/realistic/scope';
@@ -172,10 +173,11 @@ export function App() {
       setProgress((p) => {
         const sc = session.scenario;
         const lessons = sc.lesson && !p.lessons.includes(sc.lesson) ? [...p.lessons, sc.lesson] : p.lessons;
+        const key = bestKey(AIRPORT, sc.id);
         const best =
-          sc.lesson || (p.best[sc.id] ?? -Infinity) >= session.score
+          sc.lesson || (p.best[key] ?? -Infinity) >= session.score
             ? p.best
-            : { ...p.best, [sc.id]: session.score };
+            : { ...p.best, [key]: session.score };
         if (lessons === p.lessons && best === p.best) return p;
         const next = { lessons, best };
         save('progress', next);
@@ -271,8 +273,9 @@ export function App() {
       }}
       onAgain={() => start(session.scenario)}
       onNext={() => {
-        const i = SCENARIOS.findIndex((s) => s.id === session.scenario.id);
-        const next = SCENARIOS[i + 1];
+        const list = scenariosFor(AIRPORT);
+        const i = list.findIndex((s) => s.id === session.scenario.id);
+        const next = list[i + 1];
         if (next?.lesson) start(next);
         else setSession(null);
       }}
